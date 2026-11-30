@@ -1,0 +1,25 @@
+-- Schema v5 -> v6 (Phase 7, time, visibility and special experiences).
+-- Two new columns with defaults and one new table; no existing row is rewritten.
+-- Same definitions as GhostObject.sq, Collections.sq and Moments.sq.
+
+ALTER TABLE ghost_object ADD COLUMN special_json TEXT NOT NULL DEFAULT '{}';
+
+ALTER TABLE ghost_collection ADD COLUMN lock_json TEXT;
+
+CREATE TABLE ghost_moment (
+    id TEXT NOT NULL PRIMARY KEY,
+    object_id TEXT NOT NULL REFERENCES ghost_object(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    moment_date TEXT NOT NULL,
+    time_minute INTEGER,
+    yearly INTEGER NOT NULL DEFAULT 0,
+    notify INTEGER NOT NULL DEFAULT 1,
+    place_id TEXT REFERENCES saved_location(id) ON DELETE SET NULL,
+    done_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX ghost_moment_object ON ghost_moment(object_id);

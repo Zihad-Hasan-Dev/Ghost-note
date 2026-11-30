@@ -1,0 +1,19 @@
+*.iml
+.gradle/
+.kotlin/
+build/
+local.properties
+.idea/
+.DS_Store
+captures/
+.externalNativeBuild/
+.cxx/
+*.keystore
+*.jks
+keystore.properties
+
+# iOS
+iosApp/*.xcodeproj/
+iosApp/build/
+xcuserdata/
+DerivedData/

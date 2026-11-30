@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Location: used now, for geographic discovery (processed on the device only). -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Camera: AR (Phase 3) and photo capture (Phase 2). Requested only when needed. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Microphone: audio ghosts (Phase 2). Requested only when needed. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!--
+      Network (Phase 5): used for one thing only, downloading street-map tiles from OpenFreeMap,
+      and only while the user has "Download street map tiles" turned on (off by default). Nothing
+      the user creates is ever sent. HTTPS only (usesCleartextTraffic=false below).
+    -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!--
+      Phase 7, local notifications only (time capsules that can be opened, memories and reminders the user set):
+      showing them (Android 13+ asks), firing at the exact minute when the user allows "Alarms & reminders"
+      (otherwise they are inexact), and scheduling them again after a restart, which clears all alarms.
+      Nothing runs in the background apart from these system alarms.
+    -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- None of this hardware is required, so the app still installs on devices without AR or GPS. -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.ar" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
+    <!-- Lets the app find the camera app and the document picker on Android 11+ (package visibility). -->
+    <queries>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+    </queries>
+
+    <!--
+      allowBackup=false and the data extraction rules turn off Android's automatic cloud backup.
+      Ghost Notes never uploads user data on its own. Explicit local backups come in Phase 9.
+    -->
+    <application
+        android:name=".GhostNotesApplication"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.GhostNotes"
+        android:enableOnBackInvokedCallback="true"
+        android:usesCleartextTraffic="false"
+        tools:targetApi="34">
+
+        <!--
+          Lets the system camera app write a captured photo into a private cache file
+          (cache/camera/). Nothing else is shared, and the file is deleted after it is imported.
+        -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+        <!-- ARCore is optional: the app runs on devices without AR and reports that AR is unavailable. -->
+        <meta-data android:name="com.google.ar.core" android:value="optional" />
+
+        <!-- Shows a scheduled notification. Not exported: only this app's own alarms can start it. -->
+        <receiver android:name="com.ghostnotes.shared.platform.GhostAlarmReceiver" android:exported="false" />
+        <!-- Schedules the notifications again after a restart or an app update. -->
+        <receiver android:name="com.ghostnotes.shared.platform.GhostBootReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

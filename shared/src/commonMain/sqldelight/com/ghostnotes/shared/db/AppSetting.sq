@@ -1,0 +1,18 @@
+-- Plain (non-secret) preferences as key/value rows. Secrets go to SecureStore, never here.
+CREATE TABLE app_setting (
+    setting_key TEXT NOT NULL PRIMARY KEY,
+    setting_value TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+selectAll:
+SELECT setting_key, setting_value FROM app_setting;
+
+upsert:
+INSERT OR REPLACE INTO app_setting(setting_key, setting_value, updated_at) VALUES (?, ?, ?);
+
+deleteAll:
+DELETE FROM app_setting;
+
+countAll:
+SELECT COUNT(*) FROM app_setting;

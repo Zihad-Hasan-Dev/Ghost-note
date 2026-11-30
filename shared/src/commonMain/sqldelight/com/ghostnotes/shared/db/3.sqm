@@ -1,0 +1,111 @@
+-- Schema v3 -> v4 (Phase 5, personal map and location engine).
+-- New tables only; nothing existing changes. Same definitions as Places.sq, Collections.sq and MapTiles.sq.
+
+CREATE TABLE location_group (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+CREATE TABLE saved_location (
+    id TEXT NOT NULL PRIMARY KEY,
+    label TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL,
+    group_id TEXT REFERENCES location_group(id) ON DELETE SET NULL,
+    latitude REAL NOT NULL,
+    longitude REAL NOT NULL,
+    geohash TEXT NOT NULL,
+    radius_m REAL NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX saved_location_geohash ON saved_location(geohash);
+
+CREATE INDEX saved_location_group ON saved_location(group_id);
+
+CREATE TABLE location_visit (
+    id TEXT NOT NULL PRIMARY KEY,
+    location_id TEXT NOT NULL REFERENCES saved_location(id) ON DELETE CASCADE,
+    arrived_at INTEGER NOT NULL,
+    last_seen_at INTEGER NOT NULL,
+    left_at INTEGER
+);
+
+CREATE INDEX location_visit_location ON location_visit(location_id, arrived_at);
+
+CREATE TABLE ghost_collection (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE collection_member (
+    collection_id TEXT NOT NULL REFERENCES ghost_collection(id) ON DELETE CASCADE,
+    object_id TEXT NOT NULL REFERENCES ghost_object(id) ON DELETE CASCADE,
+    added_at INTEGER NOT NULL,
+    PRIMARY KEY (collection_id, object_id)
+);
+
+CREATE INDEX collection_member_object ON collection_member(object_id);
+
+CREATE TABLE map_tile (
+    source TEXT NOT NULL,
+    z INTEGER NOT NULL,
+    x INTEGER NOT NULL,
+    y INTEGER NOT NULL,
+    size_bytes INTEGER NOT NULL,
+    fetched_at INTEGER NOT NULL,
+    last_used_at INTEGER NOT NULL,
+    PRIMARY KEY (source, z, x, y)
+);
+
+CREATE INDEX map_tile_lru ON map_tile(last_used_at);
+
+CREATE TABLE offline_region (
+    id TEXT NOT NULL PRIMARY KEY,
+    source TEXT NOT NULL,
+    name TEXT NOT NULL,
+    south REAL NOT NULL,
+    west REAL NOT NULL,
+    north REAL NOT NULL,
+    east REAL NOT NULL,
+    min_zoom INTEGER NOT NULL,
+    max_zoom INTEGER NOT NULL,
+    tile_count INTEGER NOT NULL,
+    downloaded_count INTEGER NOT NULL,
+    bytes INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    message TEXT,
+    created_at INTEGER NOT NULL,
+    completed_at INTEGER
+);
+
+CREATE TABLE offline_region_tile (
+    region_id TEXT NOT NULL REFERENCES offline_region(id) ON DELETE CASCADE,
+    z INTEGER NOT NULL,
+    x INTEGER NOT NULL,
+    y INTEGER NOT NULL,
+    PRIMARY KEY (region_id, z, x, y)
+);
+
+CREATE INDEX offline_region_tile_key ON offline_region_tile(z, x, y);
+
+CREATE TABLE map_source (
+    source TEXT NOT NULL PRIMARY KEY,
+    template TEXT NOT NULL,
+    fetched_at INTEGER NOT NULL
+);
+
+CREATE TABLE map_place_name (
+    name TEXT NOT NULL,
+    name_lower TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    latitude REAL NOT NULL,
+    longitude REAL NOT NULL,
+    lat_key INTEGER NOT NULL,
+    lon_key INTEGER NOT NULL,
+    PRIMARY KEY (name, kind, lat_key, lon_key)
+);

@@ -1,0 +1,105 @@
+-- Schema v4 (Phase 5). The user's named places, groups of places and remembered visits.
+-- Places are geographic only (like placement.latitude/longitude): they never hold AR data.
+CREATE TABLE location_group (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+CREATE TABLE saved_location (
+    id TEXT NOT NULL PRIMARY KEY,
+    label TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL,
+    group_id TEXT REFERENCES location_group(id) ON DELETE SET NULL,
+    latitude REAL NOT NULL,
+    longitude REAL NOT NULL,
+    geohash TEXT NOT NULL,
+    radius_m REAL NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX saved_location_geohash ON saved_location(geohash);
+
+CREATE INDEX saved_location_group ON saved_location(group_id);
+
+-- One stay at a saved place. left_at is NULL while it lasts.
+CREATE TABLE location_visit (
+    id TEXT NOT NULL PRIMARY KEY,
+    location_id TEXT NOT NULL REFERENCES saved_location(id) ON DELETE CASCADE,
+    arrived_at INTEGER NOT NULL,
+    last_seen_at INTEGER NOT NULL,
+    left_at INTEGER
+);
+
+CREATE INDEX location_visit_location ON location_visit(location_id, arrived_at);
+
+selectLocations:
+SELECT * FROM saved_location ORDER BY label COLLATE NOCASE;
+
+selectLocationById:
+SELECT * FROM saved_location WHERE id = ?;
+
+insertLocation:
+INSERT INTO saved_location(id, label, description, category, group_id, latitude, longitude, geohash, radius_m, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateLocation:
+UPDATE saved_location SET label = :label, description = :description, category = :category, group_id = :groupId,
+    latitude = :latitude, longitude = :longitude, geohash = :geohash, radius_m = :radiusM, updated_at = :updatedAt
+WHERE id = :id;
+
+deleteLocation:
+DELETE FROM saved_location WHERE id = ?;
+
+countLocations:
+SELECT COUNT(*) FROM saved_location;
+
+selectGroups:
+SELECT * FROM location_group ORDER BY name COLLATE NOCASE;
+
+selectGroupById:
+SELECT * FROM location_group WHERE id = ?;
+
+countGroupsNamed:
+SELECT COUNT(*) FROM location_group WHERE name = :name COLLATE NOCASE AND id != :exceptId;
+
+insertGroup:
+INSERT INTO location_group(id, name, created_at) VALUES (?, ?, ?);
+
+renameGroup:
+UPDATE location_group SET name = :name WHERE id = :id;
+
+deleteGroup:
+DELETE FROM location_group WHERE id = ?;
+
+countGroups:
+SELECT COUNT(*) FROM location_group;
+
+selectVisits:
+SELECT * FROM location_visit ORDER BY arrived_at DESC LIMIT :limit;
+
+selectVisitsForLocation:
+SELECT * FROM location_visit WHERE location_id = ? ORDER BY arrived_at DESC;
+
+selectOpenVisits:
+SELECT * FROM location_visit WHERE left_at IS NULL;
+
+visitSummaries:
+SELECT location_id, COUNT(*) AS total, MAX(arrived_at) AS last_arrived FROM location_visit GROUP BY location_id;
+
+insertVisit:
+INSERT INTO location_visit(id, location_id, arrived_at, last_seen_at, left_at) VALUES (?, ?, ?, ?, NULL);
+
+touchVisit:
+UPDATE location_visit SET last_seen_at = :lastSeenAt WHERE id = :id;
+
+closeVisit:
+UPDATE location_visit SET left_at = :leftAt WHERE id = :id;
+
+deleteAllVisits:
+DELETE FROM location_visit;
+
+countVisits:
+SELECT COUNT(*) FROM location_visit;

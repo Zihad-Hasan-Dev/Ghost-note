@@ -1,0 +1,199 @@
+-- Schema v5 (Phase 6). Library organisation: nested folders, tags, coloured labels and dismissed duplicate groups.
+
+-- A folder is where a ghost lives (at most one per ghost). Folders nest through parent_id.
+CREATE TABLE ghost_folder (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    parent_id TEXT REFERENCES ghost_folder(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX ghost_folder_parent ON ghost_folder(parent_id);
+
+CREATE TABLE folder_member (
+    object_id TEXT NOT NULL PRIMARY KEY REFERENCES ghost_object(id) ON DELETE CASCADE,
+    folder_id TEXT NOT NULL REFERENCES ghost_folder(id) ON DELETE CASCADE,
+    added_at INTEGER NOT NULL
+);
+
+CREATE INDEX folder_member_folder ON folder_member(folder_id);
+
+-- Free keywords. tag_key is the lowercase form, so "Poem" and "poem" are one tag.
+CREATE TABLE object_tag (
+    object_id TEXT NOT NULL REFERENCES ghost_object(id) ON DELETE CASCADE,
+    tag_key TEXT NOT NULL,
+    tag TEXT NOT NULL,
+    added_at INTEGER NOT NULL,
+    PRIMARY KEY (object_id, tag_key)
+);
+
+CREATE INDEX object_tag_key ON object_tag(tag_key);
+
+CREATE TABLE ghost_label (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    color TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+CREATE TABLE label_member (
+    label_id TEXT NOT NULL REFERENCES ghost_label(id) ON DELETE CASCADE,
+    object_id TEXT NOT NULL REFERENCES ghost_object(id) ON DELETE CASCADE,
+    added_at INTEGER NOT NULL,
+    PRIMARY KEY (label_id, object_id)
+);
+
+CREATE INDEX label_member_object ON label_member(object_id);
+
+-- Duplicate groups the user said are not duplicates. The signature is the group's sorted member ids,
+-- so a group that gains or loses a member is shown again.
+CREATE TABLE duplicate_dismissal (
+    signature TEXT NOT NULL PRIMARY KEY,
+    dismissed_at INTEGER NOT NULL
+);
+
+-- Folders
+
+selectFolders:
+SELECT * FROM ghost_folder ORDER BY name COLLATE NOCASE;
+
+selectFolderById:
+SELECT * FROM ghost_folder WHERE id = ?;
+
+countSiblingsNamed:
+SELECT COUNT(*) FROM ghost_folder
+WHERE name = :name COLLATE NOCASE AND id != :exceptId AND coalesce(parent_id, '') = :parentKey;
+
+insertFolder:
+INSERT INTO ghost_folder(id, name, parent_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?);
+
+renameFolder:
+UPDATE ghost_folder SET name = :name, updated_at = :updatedAt WHERE id = :id;
+
+moveFolder:
+UPDATE ghost_folder SET parent_id = :parentId, updated_at = :updatedAt WHERE id = :id;
+
+reparentChildren:
+UPDATE ghost_folder SET parent_id = :newParent, updated_at = :updatedAt WHERE parent_id = :oldParent;
+
+deleteFolder:
+DELETE FROM ghost_folder WHERE id = ?;
+
+countFolders:
+SELECT COUNT(*) FROM ghost_folder;
+
+selectFolderMemberships:
+SELECT object_id, folder_id FROM folder_member;
+
+selectFolderOfObject:
+SELECT folder_id FROM folder_member WHERE object_id = ?;
+
+setFolderOfObject:
+INSERT OR REPLACE INTO folder_member(object_id, folder_id, added_at) VALUES (?, ?, ?);
+
+clearFolderOfObject:
+DELETE FROM folder_member WHERE object_id = ?;
+
+moveFolderContents:
+UPDATE folder_member SET folder_id = :newFolder WHERE folder_id = :oldFolder;
+
+deleteFolderContentsRows:
+DELETE FROM folder_member WHERE folder_id = ?;
+
+-- Tags
+
+selectAllTagRows:
+SELECT object_id, tag_key, tag FROM object_tag ORDER BY added_at, tag_key;
+
+selectTagsForObject:
+SELECT tag FROM object_tag WHERE object_id = ? ORDER BY added_at, tag_key;
+
+-- Tags with how many ghosts outside the trash carry them.
+selectTagCounts:
+SELECT t.tag_key, MIN(t.tag) AS tag,
+    SUM(CASE WHEN o.trashed_at IS NULL THEN 1 ELSE 0 END) AS total
+FROM object_tag t JOIN ghost_object o ON o.id = t.object_id
+GROUP BY t.tag_key ORDER BY t.tag_key;
+
+displayForTagKey:
+SELECT tag FROM object_tag WHERE tag_key = ? LIMIT 1;
+
+countTagsOfObject:
+SELECT COUNT(*) FROM object_tag WHERE object_id = ?;
+
+insertTag:
+INSERT OR IGNORE INTO object_tag(object_id, tag_key, tag, added_at) VALUES (?, ?, ?, ?);
+
+removeTag:
+DELETE FROM object_tag WHERE object_id = ? AND tag_key = ?;
+
+copyTagRows:
+INSERT OR IGNORE INTO object_tag(object_id, tag_key, tag, added_at)
+SELECT object_id, :newKey, :newTag, added_at FROM object_tag WHERE tag_key = :oldKey;
+
+deleteTagKey:
+DELETE FROM object_tag WHERE tag_key = ?;
+
+setTagDisplay:
+UPDATE object_tag SET tag = :tag WHERE tag_key = :tagKey;
+
+countDistinctTags:
+SELECT COUNT(DISTINCT tag_key) FROM object_tag;
+
+-- Labels
+
+selectLabels:
+SELECT l.id, l.name, l.color, l.created_at,
+    (SELECT COUNT(*) FROM label_member m JOIN ghost_object o ON o.id = m.object_id
+     WHERE m.label_id = l.id AND o.trashed_at IS NULL) AS members
+FROM ghost_label l ORDER BY l.name COLLATE NOCASE;
+
+selectLabelById:
+SELECT * FROM ghost_label WHERE id = ?;
+
+countLabelsNamed:
+SELECT COUNT(*) FROM ghost_label WHERE name = :name COLLATE NOCASE AND id != :exceptId;
+
+insertLabel:
+INSERT INTO ghost_label(id, name, color, created_at) VALUES (?, ?, ?, ?);
+
+updateLabel:
+UPDATE ghost_label SET name = :name, color = :color WHERE id = :id;
+
+deleteLabel:
+DELETE FROM ghost_label WHERE id = ?;
+
+countLabels:
+SELECT COUNT(*) FROM ghost_label;
+
+selectLabelMemberships:
+SELECT object_id, label_id FROM label_member;
+
+selectLabelsForObject:
+SELECT label_id FROM label_member WHERE object_id = ?;
+
+addLabelMember:
+INSERT OR IGNORE INTO label_member(label_id, object_id, added_at) VALUES (?, ?, ?);
+
+removeLabelMember:
+DELETE FROM label_member WHERE label_id = ? AND object_id = ?;
+
+-- Duplicates
+
+selectDismissals:
+SELECT signature FROM duplicate_dismissal;
+
+insertDismissal:
+INSERT OR REPLACE INTO duplicate_dismissal(signature, dismissed_at) VALUES (?, ?);
+
+-- Duplicating a ghost keeps its organisation (Phase 6).
+
+copyFolderOf:
+INSERT OR IGNORE INTO folder_member(object_id, folder_id, added_at) SELECT :newId, folder_id, :now FROM folder_member WHERE object_id = :oldId;
+
+copyTagsOf:
+INSERT OR IGNORE INTO object_tag(object_id, tag_key, tag, added_at) SELECT :newId, tag_key, tag, :now FROM object_tag WHERE object_id = :oldId;
+
+copyLabelsOf:
+INSERT OR IGNORE INTO label_member(label_id, object_id, added_at) SELECT label_id, :newId, :now FROM label_member WHERE object_id = :oldId;

@@ -1,0 +1,85 @@
+-- A user-created ghost object. Type-specific content lives in content_json and is versioned by
+-- content_version, so new object kinds never need a schema change for their payload.
+CREATE TABLE ghost_object (
+    id TEXT NOT NULL PRIMARY KEY,
+    type TEXT NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    content_json TEXT NOT NULL,
+    content_version INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    is_favorite INTEGER NOT NULL DEFAULT 0,
+    is_archived INTEGER NOT NULL DEFAULT 0,
+    trashed_at INTEGER,
+    -- Added in schema v2 (migration 1.sqm): the ObjectStyle shared by every object type.
+    style_json TEXT NOT NULL DEFAULT '{}',
+    -- Added in schema v5 (migration 4.sqm): when the ghost was last opened, for the library's Recent section.
+    -- Opening a ghost does not change updated_at.
+    last_opened_at INTEGER,
+    -- Added in schema v6 (migration 5.sqm): Phase 7 visibility rules, time capsule and secrecy (GhostSpecial JSON).
+    -- Changing it does not change updated_at.
+    special_json TEXT NOT NULL DEFAULT '{}'
+);
+
+CREATE INDEX ghost_object_listing ON ghost_object(trashed_at, updated_at DESC);
+CREATE INDEX ghost_object_type ON ghost_object(type);
+
+selectActive:
+SELECT * FROM ghost_object WHERE trashed_at IS NULL ORDER BY updated_at DESC;
+
+selectTrashed:
+-- "> 0" rather than "IS NOT NULL" so SQLDelight keeps the shared Ghost_object row type.
+SELECT * FROM ghost_object WHERE trashed_at > 0 ORDER BY trashed_at DESC;
+
+selectById:
+SELECT * FROM ghost_object WHERE id = ?;
+
+-- Everything, including archived and trashed objects (the library sorts them into sections).
+selectAll:
+SELECT * FROM ghost_object ORDER BY updated_at DESC;
+
+countActiveByType:
+SELECT type, COUNT(*) AS total FROM ghost_object WHERE trashed_at IS NULL GROUP BY type;
+
+countAll:
+SELECT COUNT(*) FROM ghost_object;
+
+insert:
+INSERT INTO ghost_object(id, type, title, description, content_json, content_version, created_at, updated_at, is_favorite, is_archived, trashed_at, style_json)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+update:
+UPDATE ghost_object
+SET title = :title, description = :description, content_json = :contentJson, content_version = :contentVersion,
+    updated_at = :updatedAt, is_favorite = :isFavorite, is_archived = :isArchived, style_json = :styleJson
+WHERE id = :id;
+
+setFavorite:
+UPDATE ghost_object SET is_favorite = :isFavorite, updated_at = :updatedAt WHERE id = :id;
+
+-- Library flags (Phase 6). Organising a ghost is not modifying it, so these leave updated_at alone.
+setFavoriteFlag:
+UPDATE ghost_object SET is_favorite = :isFavorite WHERE id = :id;
+
+setArchivedFlag:
+UPDATE ghost_object SET is_archived = :isArchived WHERE id = :id;
+
+setTrashedFlag:
+UPDATE ghost_object SET trashed_at = :trashedAt WHERE id = :id;
+
+-- Phase 7. Visibility, capsule and secrecy are not edits of the ghost, so updated_at stays.
+setSpecial:
+UPDATE ghost_object SET special_json = :specialJson WHERE id = :id;
+
+markOpened:
+UPDATE ghost_object SET last_opened_at = :openedAt WHERE id = :id;
+
+selectTrashedIds:
+SELECT id FROM ghost_object WHERE trashed_at > 0;
+
+setTrashedAt:
+UPDATE ghost_object SET trashed_at = :trashedAt, updated_at = :updatedAt WHERE id = :id;
+
+deleteById:
+DELETE FROM ghost_object WHERE id = ?;

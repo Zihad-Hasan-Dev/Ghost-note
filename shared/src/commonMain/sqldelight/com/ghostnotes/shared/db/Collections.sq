@@ -1,0 +1,68 @@
+-- Schema v4 (Phase 5). User collections of ghosts. Phase 6 builds the library's organisation on these.
+CREATE TABLE ghost_collection (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    -- Added in schema v5 (migration 4.sqm).
+    description TEXT NOT NULL DEFAULT '',
+    -- Added in schema v6 (migration 5.sqm): a password lock (CollectionLock JSON: salt, iterations, verifier), or NULL.
+    lock_json TEXT
+);
+
+CREATE TABLE collection_member (
+    collection_id TEXT NOT NULL REFERENCES ghost_collection(id) ON DELETE CASCADE,
+    object_id TEXT NOT NULL REFERENCES ghost_object(id) ON DELETE CASCADE,
+    added_at INTEGER NOT NULL,
+    PRIMARY KEY (collection_id, object_id)
+);
+
+CREATE INDEX collection_member_object ON collection_member(object_id);
+
+selectCollections:
+SELECT c.id, c.name, c.created_at, c.updated_at, c.description, c.lock_json,
+    (SELECT COUNT(*) FROM collection_member m JOIN ghost_object o ON o.id = m.object_id
+     WHERE m.collection_id = c.id AND o.trashed_at IS NULL) AS members
+FROM ghost_collection c ORDER BY c.name COLLATE NOCASE;
+
+selectCollectionById:
+SELECT * FROM ghost_collection WHERE id = ?;
+
+countCollectionsNamed:
+SELECT COUNT(*) FROM ghost_collection WHERE name = :name COLLATE NOCASE AND id != :exceptId;
+
+selectMemberships:
+SELECT object_id, collection_id FROM collection_member;
+
+selectForObject:
+SELECT collection_id FROM collection_member WHERE object_id = ?;
+
+insertCollection:
+INSERT INTO ghost_collection(id, name, created_at, updated_at) VALUES (?, ?, ?, ?);
+
+updateCollectionDescription:
+UPDATE ghost_collection SET description = :description, updated_at = :updatedAt WHERE id = :id;
+
+renameCollection:
+UPDATE ghost_collection SET name = :name, updated_at = :updatedAt WHERE id = :id;
+
+setCollectionLock:
+UPDATE ghost_collection SET lock_json = :lockJson WHERE id = :id;
+
+touchCollection:
+UPDATE ghost_collection SET updated_at = :updatedAt WHERE id = :id;
+
+deleteCollection:
+DELETE FROM ghost_collection WHERE id = ?;
+
+addMember:
+INSERT OR IGNORE INTO collection_member(collection_id, object_id, added_at) VALUES (?, ?, ?);
+
+removeMember:
+DELETE FROM collection_member WHERE collection_id = ? AND object_id = ?;
+
+countCollections:
+SELECT COUNT(*) FROM ghost_collection;
+
+copyCollectionsOf:
+INSERT OR IGNORE INTO collection_member(collection_id, object_id, added_at) SELECT collection_id, :newId, :now FROM collection_member WHERE object_id = :oldId;

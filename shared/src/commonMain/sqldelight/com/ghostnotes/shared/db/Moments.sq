@@ -1,0 +1,45 @@
+-- Schema v6 (Phase 7). Memories attached to ghosts: special dates, milestones, planned visits, reminders and
+-- place memories. Dates are ISO local dates so they stay on the same calendar day across time zones.
+CREATE TABLE ghost_moment (
+    id TEXT NOT NULL PRIMARY KEY,
+    object_id TEXT NOT NULL REFERENCES ghost_object(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    moment_date TEXT NOT NULL,
+    time_minute INTEGER,
+    yearly INTEGER NOT NULL DEFAULT 0,
+    notify INTEGER NOT NULL DEFAULT 1,
+    place_id TEXT REFERENCES saved_location(id) ON DELETE SET NULL,
+    done_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX ghost_moment_object ON ghost_moment(object_id);
+
+selectAllMoments:
+SELECT * FROM ghost_moment ORDER BY moment_date, time_minute;
+
+selectMomentsFor:
+SELECT * FROM ghost_moment WHERE object_id = ? ORDER BY moment_date, time_minute;
+
+selectMoment:
+SELECT * FROM ghost_moment WHERE id = ?;
+
+insertMoment:
+INSERT INTO ghost_moment(id, object_id, kind, title, note, moment_date, time_minute, yearly, notify, place_id, done_at, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateMoment:
+UPDATE ghost_moment SET kind = :kind, title = :title, note = :note, moment_date = :date, time_minute = :timeMinute, yearly = :yearly,
+    notify = :notify, place_id = :placeId, updated_at = :updatedAt WHERE id = :id;
+
+setMomentDone:
+UPDATE ghost_moment SET done_at = :doneAt, updated_at = :updatedAt WHERE id = :id;
+
+deleteMoment:
+DELETE FROM ghost_moment WHERE id = ?;
+
+countMoments:
+SELECT COUNT(*) FROM ghost_moment;

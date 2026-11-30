@@ -1,0 +1,41 @@
+# XcodeGen spec for the Ghost Notes iOS app (https://github.com/yonaskolb/XcodeGen).
+# On a Mac:   brew install xcodegen && cd iosApp && xcodegen generate && open GhostNotes.xcodeproj
+# The generated .xcodeproj is not committed (see .gitignore). This file is the source of truth.
+name: GhostNotes
+options:
+  bundleIdPrefix: com.ghostnotes
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    MARKETING_VERSION: "0.1.0"      # keep in sync with ghostnotes.versionName in gradle.properties
+    CURRENT_PROJECT_VERSION: "1"    # keep in sync with ghostnotes.versionCode
+    SWIFT_VERSION: "5.9"
+    ENABLE_USER_SCRIPT_SANDBOXING: NO   # the Gradle build phase writes outside the sandbox
+targets:
+  GhostNotes:
+    type: application
+    platform: iOS
+    sources:
+      - path: iosApp
+    info:
+      path: iosApp/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ghostnotes.app
+        INFOPLIST_FILE: iosApp/Info.plist
+        # The Kotlin framework (GhostNotesKit) is built by Gradle into this folder.
+        FRAMEWORK_SEARCH_PATHS: "$(SRCROOT)/../sharedUi/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
+        OTHER_LDFLAGS: ["-framework", "GhostNotesKit", "-lsqlite3"]
+        TARGETED_DEVICE_FAMILY: "1,2"
+    preBuildScripts:
+      - name: Build Kotlin framework (GhostNotesKit)
+        basedOnDependencyAnalysis: false
+        script: |
+          if [ "YES" = "$OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED" ]; then
+            echo "Skipping Gradle build task invocation due to OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED environment variable set to \"YES\""
+            exit 0
+          fi
+          cd "$SRCROOT/.."
+          ./gradlew :sharedUi:embedAndSignAppleFrameworkForXcode

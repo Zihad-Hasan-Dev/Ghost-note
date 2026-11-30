@@ -1,0 +1,56 @@
+-- Schema v4 -> v5 (Phase 6, ghost library and organisation).
+-- Two new columns with defaults and new tables only; no existing row is rewritten.
+-- Same definitions as GhostObject.sq, Collections.sq and Library.sq.
+
+ALTER TABLE ghost_object ADD COLUMN last_opened_at INTEGER;
+
+ALTER TABLE ghost_collection ADD COLUMN description TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE ghost_folder (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    parent_id TEXT REFERENCES ghost_folder(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX ghost_folder_parent ON ghost_folder(parent_id);
+
+CREATE TABLE folder_member (
+    object_id TEXT NOT NULL PRIMARY KEY REFERENCES ghost_object(id) ON DELETE CASCADE,
+    folder_id TEXT NOT NULL REFERENCES ghost_folder(id) ON DELETE CASCADE,
+    added_at INTEGER NOT NULL
+);
+
+CREATE INDEX folder_member_folder ON folder_member(folder_id);
+
+CREATE TABLE object_tag (
+    object_id TEXT NOT NULL REFERENCES ghost_object(id) ON DELETE CASCADE,
+    tag_key TEXT NOT NULL,
+    tag TEXT NOT NULL,
+    added_at INTEGER NOT NULL,
+    PRIMARY KEY (object_id, tag_key)
+);
+
+CREATE INDEX object_tag_key ON object_tag(tag_key);
+
+CREATE TABLE ghost_label (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    color TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+CREATE TABLE label_member (
+    label_id TEXT NOT NULL REFERENCES ghost_label(id) ON DELETE CASCADE,
+    object_id TEXT NOT NULL REFERENCES ghost_object(id) ON DELETE CASCADE,
+    added_at INTEGER NOT NULL,
+    PRIMARY KEY (label_id, object_id)
+);
+
+CREATE INDEX label_member_object ON label_member(object_id);
+
+CREATE TABLE duplicate_dismissal (
+    signature TEXT NOT NULL PRIMARY KEY,
+    dismissed_at INTEGER NOT NULL
+);

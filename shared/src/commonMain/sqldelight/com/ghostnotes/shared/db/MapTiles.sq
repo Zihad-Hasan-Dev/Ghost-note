@@ -1,0 +1,136 @@
+-- Schema v4 (Phase 5). Index of map tiles stored on this device (the files are under maps/),
+-- areas downloaded for offline use, the tile server's URL template, and names read from stored
+-- tiles for offline place search.
+CREATE TABLE map_tile (
+    source TEXT NOT NULL,
+    z INTEGER NOT NULL,
+    x INTEGER NOT NULL,
+    y INTEGER NOT NULL,
+    size_bytes INTEGER NOT NULL,
+    fetched_at INTEGER NOT NULL,
+    last_used_at INTEGER NOT NULL,
+    PRIMARY KEY (source, z, x, y)
+);
+
+CREATE INDEX map_tile_lru ON map_tile(last_used_at);
+
+CREATE TABLE offline_region (
+    id TEXT NOT NULL PRIMARY KEY,
+    source TEXT NOT NULL,
+    name TEXT NOT NULL,
+    south REAL NOT NULL,
+    west REAL NOT NULL,
+    north REAL NOT NULL,
+    east REAL NOT NULL,
+    min_zoom INTEGER NOT NULL,
+    max_zoom INTEGER NOT NULL,
+    tile_count INTEGER NOT NULL,
+    downloaded_count INTEGER NOT NULL,
+    bytes INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    message TEXT,
+    created_at INTEGER NOT NULL,
+    completed_at INTEGER
+);
+
+-- The tiles an offline area needs. A tile listed here is never evicted from the cache.
+CREATE TABLE offline_region_tile (
+    region_id TEXT NOT NULL REFERENCES offline_region(id) ON DELETE CASCADE,
+    z INTEGER NOT NULL,
+    x INTEGER NOT NULL,
+    y INTEGER NOT NULL,
+    PRIMARY KEY (region_id, z, x, y)
+);
+
+CREATE INDEX offline_region_tile_key ON offline_region_tile(z, x, y);
+
+CREATE TABLE map_source (
+    source TEXT NOT NULL PRIMARY KEY,
+    template TEXT NOT NULL,
+    fetched_at INTEGER NOT NULL
+);
+
+CREATE TABLE map_place_name (
+    name TEXT NOT NULL,
+    name_lower TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    latitude REAL NOT NULL,
+    longitude REAL NOT NULL,
+    lat_key INTEGER NOT NULL,
+    lon_key INTEGER NOT NULL,
+    PRIMARY KEY (name, kind, lat_key, lon_key)
+);
+
+selectTile:
+SELECT size_bytes, fetched_at, last_used_at FROM map_tile WHERE source = ? AND z = ? AND x = ? AND y = ?;
+
+upsertTile:
+INSERT OR REPLACE INTO map_tile(source, z, x, y, size_bytes, fetched_at, last_used_at) VALUES (?, ?, ?, ?, ?, ?, ?);
+
+touchTile:
+UPDATE map_tile SET last_used_at = :lastUsedAt WHERE source = :source AND z = :z AND x = :x AND y = :y;
+
+deleteTile:
+DELETE FROM map_tile WHERE source = ? AND z = ? AND x = ? AND y = ?;
+
+tileUsage:
+SELECT COUNT(*) AS tiles, COALESCE(SUM(size_bytes), 0) AS bytes FROM map_tile;
+
+pinnedUsage:
+SELECT COUNT(*) AS tiles, COALESCE(SUM(t.size_bytes), 0) AS bytes FROM map_tile t
+WHERE EXISTS (SELECT 1 FROM offline_region_tile r JOIN offline_region o ON o.id = r.region_id
+              WHERE r.z = t.z AND r.x = t.x AND r.y = t.y AND o.source = t.source);
+
+unpinnedOldestFirst:
+SELECT t.source, t.z, t.x, t.y, t.size_bytes FROM map_tile t
+WHERE NOT EXISTS (SELECT 1 FROM offline_region_tile r JOIN offline_region o ON o.id = r.region_id
+                  WHERE r.z = t.z AND r.x = t.x AND r.y = t.y AND o.source = t.source)
+ORDER BY t.last_used_at ASC;
+
+isPinned:
+SELECT COUNT(*) FROM offline_region_tile r JOIN offline_region o ON o.id = r.region_id
+WHERE o.source = ? AND r.z = ? AND r.x = ? AND r.y = ?;
+
+insertRegion:
+INSERT INTO offline_region(id, source, name, south, west, north, east, min_zoom, max_zoom, tile_count, downloaded_count, bytes, status, message, created_at, completed_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+insertRegionTile:
+INSERT OR IGNORE INTO offline_region_tile(region_id, z, x, y) VALUES (?, ?, ?, ?);
+
+selectRegions:
+SELECT * FROM offline_region ORDER BY created_at DESC;
+
+selectRegion:
+SELECT * FROM offline_region WHERE id = ?;
+
+updateRegion:
+UPDATE offline_region SET downloaded_count = :downloaded, bytes = :bytes, status = :status, message = :message, completed_at = :completedAt
+WHERE id = :id;
+
+selectRegionTiles:
+SELECT z, x, y FROM offline_region_tile WHERE region_id = ?;
+
+deleteRegion:
+DELETE FROM offline_region WHERE id = ?;
+
+countRegions:
+SELECT COUNT(*) FROM offline_region;
+
+selectSource:
+SELECT * FROM map_source WHERE source = ?;
+
+upsertSource:
+INSERT OR REPLACE INTO map_source(source, template, fetched_at) VALUES (?, ?, ?);
+
+insertName:
+INSERT OR IGNORE INTO map_place_name(name, name_lower, kind, latitude, longitude, lat_key, lon_key) VALUES (?, ?, ?, ?, ?, ?, ?);
+
+searchNames:
+SELECT name, kind, latitude, longitude FROM map_place_name WHERE name_lower LIKE :pattern ESCAPE '\' ORDER BY length(name) LIMIT :limit;
+
+countNames:
+SELECT COUNT(*) FROM map_place_name;
+
+deleteNames:
+DELETE FROM map_place_name;

@@ -1,0 +1,11 @@
+-- Schema v1 → v2 (Phase 2, creation studio).
+-- 1. Every object gets a shared appearance (ObjectStyle as JSON). Existing rows get the default style.
+ALTER TABLE ghost_object ADD COLUMN style_json TEXT NOT NULL DEFAULT '{}';
+
+-- 2. Reusable named styles.
+CREATE TABLE style_preset (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    style_json TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);

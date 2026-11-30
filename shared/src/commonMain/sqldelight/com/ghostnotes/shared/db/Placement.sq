@@ -1,0 +1,55 @@
+-- Hybrid placement. Geographic columns (latitude, longitude, geohash) are for discovery.
+-- Spatial columns (anchor_json, transform_json, relocalization_json) are for AR placement.
+-- The two layers are stored separately on purpose and never mixed.
+CREATE TABLE placement (
+    id TEXT NOT NULL PRIMARY KEY,
+    object_id TEXT NOT NULL REFERENCES ghost_object(id) ON DELETE CASCADE,
+    latitude REAL NOT NULL,
+    longitude REAL NOT NULL,
+    horizontal_accuracy_m REAL NOT NULL,
+    geohash TEXT NOT NULL,
+    geo_fix_json TEXT NOT NULL,
+    anchor_json TEXT,
+    transform_json TEXT,
+    surface TEXT NOT NULL,
+    tracking_at_placement TEXT NOT NULL,
+    relocalization_json TEXT NOT NULL,
+    confidence REAL NOT NULL,
+    status TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    locked INTEGER NOT NULL DEFAULT 0,
+    ar_hidden INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX placement_geohash ON placement(geohash);
+CREATE INDEX placement_object ON placement(object_id);
+
+selectAll:
+SELECT placement.* FROM placement
+JOIN ghost_object ON ghost_object.id = placement.object_id
+WHERE ghost_object.trashed_at IS NULL
+ORDER BY placement.updated_at DESC;
+
+selectForObject:
+SELECT * FROM placement WHERE object_id = ? ORDER BY created_at ASC;
+
+-- Range scan on the geohash index: every hash with the given prefix is in [prefix, prefixEnd).
+selectInGeohashRange:
+SELECT placement.* FROM placement
+JOIN ghost_object ON ghost_object.id = placement.object_id
+WHERE placement.geohash >= :prefix AND placement.geohash < :prefixEnd AND ghost_object.trashed_at IS NULL;
+
+upsert:
+INSERT OR REPLACE INTO placement(id, object_id, latitude, longitude, horizontal_accuracy_m, geohash, geo_fix_json, anchor_json,
+    transform_json, surface, tracking_at_placement, relocalization_json, confidence, status, created_at, updated_at, locked, ar_hidden)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+selectById:
+SELECT * FROM placement WHERE id = ?;
+
+deleteById:
+DELETE FROM placement WHERE id = ?;
+
+countAll:
+SELECT COUNT(*) FROM placement;

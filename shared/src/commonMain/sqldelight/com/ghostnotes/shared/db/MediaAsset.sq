@@ -1,0 +1,49 @@
+-- Files in the app's private media folder. relative_path is relative to the media root.
+CREATE TABLE media_asset (
+    id TEXT NOT NULL PRIMARY KEY,
+    object_id TEXT REFERENCES ghost_object(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    relative_path TEXT NOT NULL UNIQUE,
+    mime_type TEXT NOT NULL,
+    size_bytes INTEGER NOT NULL,
+    sha256 TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+CREATE INDEX media_asset_object ON media_asset(object_id);
+CREATE INDEX media_asset_sha ON media_asset(sha256);
+
+selectForObject:
+SELECT * FROM media_asset WHERE object_id = ? ORDER BY created_at ASC;
+
+selectById:
+SELECT * FROM media_asset WHERE id = ?;
+
+selectPathsForObject:
+SELECT relative_path FROM media_asset WHERE object_id = ?;
+
+insert:
+INSERT INTO media_asset(id, object_id, kind, relative_path, mime_type, size_bytes, sha256, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+deleteById:
+DELETE FROM media_asset WHERE id = ?;
+
+totals:
+SELECT COUNT(*) AS files, COALESCE(SUM(size_bytes), 0) AS bytes FROM media_asset;
+
+-- Links a stored file to its object. Files are stored first, unattached, and attached in the same
+-- transaction that writes the object, so a failed save never leaves an object pointing at nothing.
+attachToObject:
+UPDATE media_asset SET object_id = :objectId WHERE id = :id;
+
+-- Unattached files from saves that were interrupted (for example by a crash). Cleaned at startup.
+selectUnattachedBefore:
+SELECT * FROM media_asset WHERE object_id IS NULL AND created_at < :before;
+
+selectAllPaths:
+SELECT relative_path FROM media_asset;
+
+-- Size and checksum of every file that belongs to an object (library storage figures and duplicate detection).
+selectAttachedFacts:
+SELECT id, object_id, kind, size_bytes, sha256 FROM media_asset WHERE object_id IS NOT NULL;

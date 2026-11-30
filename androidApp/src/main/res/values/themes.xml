@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ghost_background">#FF0D1216</color>
+    <color name="ghost_accent">#FF8EB89D</color>
+
+    <!-- A dark window background stops a white flash before Compose draws its first frame. -->
+    <style name="Theme.GhostNotes" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ghost_background</item>
+        <item name="android:colorAccent">@color/ghost_accent</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

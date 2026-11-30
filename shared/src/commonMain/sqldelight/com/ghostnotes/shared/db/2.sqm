@@ -1,0 +1,5 @@
+-- Schema v2 → v3 (Phase 3, AR placement).
+-- Locked placements ignore move/rotate/resize gestures; hidden ones are not drawn in the AR view.
+-- Anchors, transforms and relocalization data already have JSON columns since v1.
+ALTER TABLE placement ADD COLUMN locked INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE placement ADD COLUMN ar_hidden INTEGER NOT NULL DEFAULT 0;

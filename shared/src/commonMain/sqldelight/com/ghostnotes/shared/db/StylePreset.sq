@@ -1,0 +1,19 @@
+-- Named object styles the user saved for reuse (schema v2).
+CREATE TABLE style_preset (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    style_json TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+selectAll:
+SELECT * FROM style_preset ORDER BY created_at DESC;
+
+insert:
+INSERT INTO style_preset(id, name, style_json, created_at) VALUES (?, ?, ?, ?);
+
+deleteById:
+DELETE FROM style_preset WHERE id = ?;
+
+countAll:
+SELECT COUNT(*) FROM style_preset;
