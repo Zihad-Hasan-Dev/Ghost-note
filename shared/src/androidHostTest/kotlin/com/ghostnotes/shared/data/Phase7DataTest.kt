@@ -418,7 +418,7 @@ class Phase7DataTest {
             assertEquals("mine", d.collectionsQueries.selectCollectionById("c").executeAsOne().description)
             assertEquals(0, d.momentsQueries.countMoments().executeAsOne())
             assertEquals(GhostDatabase.Schema.version, DatabaseProvider.readUserVersion(dirs.databaseFile))
-            assertEquals(6L, GhostDatabase.Schema.version)
+            assertEquals(7L, GhostDatabase.Schema.version)
             assertTrue(File(dirs.root.toString(), "backups").listFiles()!!.any { it.name.startsWith("ghostnotes-v5-") }, "backed up before migrating")
         } finally {
             migrated.close()

@@ -61,11 +61,11 @@ val uiModule = module {
     viewModelOf(::PermissionsViewModel)
     viewModelOf(::DiagnosticsViewModel)
     viewModel { (placeObjectId: String, focusObjectId: String) ->
-        ArViewModel(placeObjectId, focusObjectId, get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get())
+        ArViewModel(placeObjectId, focusObjectId, get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get())
     }
     // The object id is passed as a plain String parameter (GhostId is a value class, which is
     // unboxed on the JVM, so it is wrapped here explicitly).
-    viewModel { (objectId: String) -> ObjectDetailViewModel(GhostId(objectId), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { (objectId: String) -> ObjectDetailViewModel(GhostId(objectId), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
 
     // Phase 7: time, visibility and special experiences.
     viewModel { (objectId: String) -> com.ghostnotes.ui.feature.special.SpecialViewModel(objectId, get(), get(), get(), get(), get()) }
@@ -73,13 +73,22 @@ val uiModule = module {
     viewModel { (objectId: String, momentId: String) -> com.ghostnotes.ui.feature.special.MomentEditorViewModel(objectId, momentId, get(), get(), get()) }
     viewModelOf(::RemindersViewModel)
 
+    // Phase 8: sounds, trails and treasure hunts.
+    viewModel { com.ghostnotes.ui.feature.sounds.SoundsViewModel(get(), get(), get()) }
+    viewModel { com.ghostnotes.ui.feature.trails.TrailsViewModel(get()) }
+    viewModel { (trailId: String, kind: String) -> com.ghostnotes.ui.feature.trails.TrailEditorViewModel(trailId, kind, get(), get(), get(), get(), get()) }
+    viewModel { (trailId: String, stopId: String) -> com.ghostnotes.ui.feature.trails.StopEditorViewModel(trailId, stopId, get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { (trailId: String) -> com.ghostnotes.ui.feature.trails.TrailPlayViewModel(trailId, get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+
     // Creation studio. An empty objectId means "create new".
     single { MediaLoader(get(), get()) }
     single { StudioSaver(get(), get(), get(), get(), get(), get(), get(), get()) }
     viewModel { (objectId: String) -> TextStudioViewModel(objectId, get()) }
-    viewModel { (objectId: String, handwriting: Boolean) -> CanvasStudioViewModel(objectId, handwriting, get(), get(), get(), get(), get()) }
+    viewModel { (objectId: String, handwriting: Boolean) -> CanvasStudioViewModel(objectId, handwriting, get(), get(), get(), get(), get(), get()) }
     viewModel { (objectId: String) -> PhotoStudioViewModel(objectId, get(), get(), get(), get(), get()) }
     viewModel { (objectId: String) -> AudioStudioViewModel(objectId, get(), get(), get(), get(), get()) }
     viewModel { (objectId: String) -> StickerStudioViewModel(objectId, get()) }
-    viewModel { (objectId: String) -> ModelStudioViewModel(objectId, get()) }
+    viewModel { (objectId: String, modelId: String) -> ModelStudioViewModel(objectId, modelId, get(), get(), get()) }
+    single { com.ghostnotes.ui.media.ModelLoader(get(), get()) }
+    viewModel { com.ghostnotes.ui.feature.models.ModelLibraryViewModel(get(), get(), get()) }
 }

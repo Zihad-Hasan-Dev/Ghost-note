@@ -357,4 +357,139 @@ object GhostIcons {
             moveTo(16f, 18f); lineTo(20f, 18f)
         }
     }
+
+    // ───────────── Phase 8
+
+    /** A trail: a winding path between two stops, ending at a flag. */
+    val Trail: ImageVector by lazy {
+        icon("Trail") {
+            circle(5.5f, 18.5f, 2f)
+            moveTo(7.5f, 18f); curveTo(12f, 17f, 6f, 11f, 11f, 10f); curveTo(14f, 9.5f, 15f, 12f, 17.5f, 11f)
+            moveTo(17.5f, 11f); lineTo(17.5f, 3.5f); lineTo(21f, 5.2f); lineTo(17.5f, 7f)
+        }
+    }
+
+    val Flag: ImageVector by lazy {
+        icon("Flag") {
+            moveTo(6f, 21f); lineTo(6f, 3.5f)
+            moveTo(6f, 4f); lineTo(18f, 4f); lineTo(15.5f, 8f); lineTo(18f, 12f); lineTo(6f, 12f)
+        }
+    }
+
+    /** A treasure chest. */
+    val Treasure: ImageVector by lazy {
+        icon("Treasure") {
+            moveTo(3.5f, 10f); lineTo(20.5f, 10f); lineTo(20.5f, 19.5f); lineTo(3.5f, 19.5f); close()
+            moveTo(3.5f, 10f); curveTo(3.5f, 5f, 20.5f, 5f, 20.5f, 10f)
+            moveTo(10.5f, 12f); lineTo(13.5f, 12f); lineTo(13.5f, 15f); lineTo(10.5f, 15f); close()
+        }
+    }
+
+    val Compass: ImageVector by lazy {
+        icon("Compass") {
+            circle(12f, 12f, 8.5f)
+            moveTo(15.5f, 8.5f); lineTo(13f, 13f); lineTo(8.5f, 15.5f); lineTo(11f, 11f); close()
+        }
+    }
+
+    /** A hint: a light bulb. */
+    val Hint: ImageVector by lazy {
+        icon("Hint") {
+            moveTo(9f, 17f); curveTo(9f, 14f, 6f, 13f, 6f, 9.5f); curveTo(6f, 6f, 8.7f, 3.5f, 12f, 3.5f); curveTo(15.3f, 3.5f, 18f, 6f, 18f, 9.5f); curveTo(18f, 13f, 15f, 14f, 15f, 17f); close()
+            moveTo(9.5f, 20.5f); lineTo(14.5f, 20.5f)
+        }
+    }
+
+    /** Playback speed: a gauge. */
+    val Speed: ImageVector by lazy {
+        icon("Speed") {
+            moveTo(3.5f, 16f); curveTo(3.5f, 9f, 9f, 5f, 12f, 5f); curveTo(15f, 5f, 20.5f, 9f, 20.5f, 16f)
+            moveTo(12f, 16f); lineTo(16f, 10f)
+            circle(12f, 16f, 1.2f)
+        }
+    }
+
+    val Loop: ImageVector by lazy {
+        icon("Loop") {
+            moveTo(4f, 12f); curveTo(4f, 8f, 7f, 6f, 10f, 6f); lineTo(18f, 6f)
+            moveTo(15.5f, 3.5f); lineTo(18f, 6f); lineTo(15.5f, 8.5f)
+            moveTo(20f, 12f); curveTo(20f, 16f, 17f, 18f, 14f, 18f); lineTo(6f, 18f)
+            moveTo(8.5f, 15.5f); lineTo(6f, 18f); lineTo(8.5f, 20.5f)
+        }
+    }
+
+    /** Split or cut: scissors. */
+    val Scissors: ImageVector by lazy {
+        icon("Scissors") {
+            circle(6.5f, 17.5f, 2.5f)
+            circle(6.5f, 6.5f, 2.5f)
+            moveTo(8.5f, 8f); lineTo(20f, 18f)
+            moveTo(8.5f, 16f); lineTo(20f, 6f)
+        }
+    }
+
+    /** A rectangular selection. */
+    val Marquee: ImageVector by lazy {
+        icon("Marquee") {
+            moveTo(4f, 4f); lineTo(7f, 4f); moveTo(10f, 4f); lineTo(14f, 4f); moveTo(17f, 4f); lineTo(20f, 4f); lineTo(20f, 7f)
+            moveTo(20f, 10f); lineTo(20f, 14f); moveTo(20f, 17f); lineTo(20f, 20f); lineTo(17f, 20f)
+            moveTo(14f, 20f); lineTo(10f, 20f); moveTo(7f, 20f); lineTo(4f, 20f); lineTo(4f, 17f)
+            moveTo(4f, 14f); lineTo(4f, 10f); moveTo(4f, 7f); lineTo(4f, 4f)
+        }
+    }
+
+    /** A free-hand selection. */
+    val Lasso: ImageVector by lazy {
+        icon("Lasso") {
+            moveTo(12f, 4f); curveTo(17f, 4f, 20.5f, 6.5f, 20.5f, 9.5f); curveTo(20.5f, 12.5f, 17f, 15f, 12f, 15f); curveTo(7f, 15f, 3.5f, 12.5f, 3.5f, 9.5f); curveTo(3.5f, 6.5f, 7f, 4f, 12f, 4f)
+            moveTo(8f, 14.5f); curveTo(7f, 17f, 9f, 18f, 8f, 20.5f)
+        }
+    }
+
+    /** Effects: a magic wand with sparks. */
+    val Wand: ImageVector by lazy {
+        icon("Wand") {
+            moveTo(4f, 20f); lineTo(15f, 9f)
+            moveTo(17f, 3f); lineTo(17f, 6f); moveTo(15.5f, 4.5f); lineTo(18.5f, 4.5f)
+            moveTo(20f, 9f); lineTo(20f, 11f); moveTo(19f, 10f); lineTo(21f, 10f)
+            moveTo(11f, 4f); lineTo(11f, 6f); moveTo(10f, 5f); lineTo(12f, 5f)
+        }
+    }
+
+    val Volume: ImageVector by lazy {
+        icon("Volume") {
+            moveTo(4f, 9.5f); lineTo(7.5f, 9.5f); lineTo(12f, 5.5f); lineTo(12f, 18.5f); lineTo(7.5f, 14.5f); lineTo(4f, 14.5f); close()
+            moveTo(15f, 9f); curveTo(16.5f, 10.5f, 16.5f, 13.5f, 15f, 15f)
+            moveTo(17.5f, 6.5f); curveTo(20.5f, 9.5f, 20.5f, 14.5f, 17.5f, 17.5f)
+        }
+    }
+
+    /** Ambient sound: waves. */
+    val Waves: ImageVector by lazy {
+        icon("Waves") {
+            moveTo(3f, 8f); curveTo(6f, 5.5f, 8f, 10.5f, 12f, 8f); curveTo(16f, 5.5f, 18f, 10.5f, 21f, 8f)
+            moveTo(3f, 12.5f); curveTo(6f, 10f, 8f, 15f, 12f, 12.5f); curveTo(16f, 10f, 18f, 15f, 21f, 12.5f)
+            moveTo(3f, 17f); curveTo(6f, 14.5f, 8f, 19.5f, 12f, 17f); curveTo(16f, 14.5f, 18f, 19.5f, 21f, 17f)
+        }
+    }
+
+    /** Light: a sun. */
+    val Sun: ImageVector by lazy {
+        icon("Sun") {
+            circle(12f, 12f, 4f)
+            moveTo(12f, 2.5f); lineTo(12f, 4.5f); moveTo(12f, 19.5f); lineTo(12f, 21.5f)
+            moveTo(2.5f, 12f); lineTo(4.5f, 12f); moveTo(19.5f, 12f); lineTo(21.5f, 12f)
+            moveTo(5.3f, 5.3f); lineTo(6.7f, 6.7f); moveTo(17.3f, 17.3f); lineTo(18.7f, 18.7f)
+            moveTo(5.3f, 18.7f); lineTo(6.7f, 17.3f); moveTo(17.3f, 6.7f); lineTo(18.7f, 5.3f)
+        }
+    }
+
+    /** Importing a file: a tray with an arrow into it. */
+    val Import: ImageVector by lazy {
+        icon("Import") {
+            moveTo(12f, 3.5f); lineTo(12f, 14f)
+            moveTo(8f, 10f); lineTo(12f, 14f); lineTo(16f, 10f)
+            moveTo(4f, 15f); lineTo(4f, 20f); lineTo(20f, 20f); lineTo(20f, 15f)
+        }
+    }
 }

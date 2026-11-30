@@ -187,7 +187,7 @@ class StudioFlowsTest {
         e2e.waitForText("Recording paused because Ghost Notes left the screen")
         e2e.tapDescription("Resume recording")
         e2e.tapDescription("Stop recording")
-        e2e.waitForText("Record again")
+        e2e.waitForText("Record another clip")
     }
 
     @Test
@@ -222,7 +222,7 @@ class StudioFlowsTest {
         e2e.tapDescription("Pause recording")
         e2e.tapDescription("Resume recording")
         e2e.tapDescription("Stop recording")
-        e2e.waitForText("Record again")
+        e2e.waitForText("Record another clip")
         e2e.tap("Save")
         // Generous: a full parallel build (lint, iOS compilation) slows the JVM a lot. Alone this save takes about a second.
         e2e.waitForObjects(2, timeoutMs = 60_000)

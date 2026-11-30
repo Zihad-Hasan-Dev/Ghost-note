@@ -7,10 +7,14 @@ CREATE TABLE media_asset (
     mime_type TEXT NOT NULL,
     size_bytes INTEGER NOT NULL,
     sha256 TEXT NOT NULL,
-    created_at INTEGER NOT NULL
+    created_at INTEGER NOT NULL,
+    -- Added in schema v7 (migration 6.sqm): files owned by something other than a ghost, as "trail:<id>"
+    -- (covers, hint images) or "model:<id>" (imported 3D files in the model library). Owned files are attached.
+    owner_ref TEXT
 );
 
 CREATE INDEX media_asset_object ON media_asset(object_id);
+CREATE INDEX media_asset_owner ON media_asset(owner_ref);
 CREATE INDEX media_asset_sha ON media_asset(sha256);
 
 selectForObject:
@@ -39,7 +43,17 @@ UPDATE media_asset SET object_id = :objectId WHERE id = :id;
 
 -- Unattached files from saves that were interrupted (for example by a crash). Cleaned at startup.
 selectUnattachedBefore:
-SELECT * FROM media_asset WHERE object_id IS NULL AND created_at < :before;
+SELECT * FROM media_asset WHERE object_id IS NULL AND owner_ref IS NULL AND created_at < :before;
+
+-- Phase 8: files owned by a trail or a model asset.
+setOwner:
+UPDATE media_asset SET owner_ref = :ownerRef WHERE id = :id;
+
+selectForOwner:
+SELECT * FROM media_asset WHERE owner_ref = ? ORDER BY created_at ASC;
+
+deleteForOwner:
+DELETE FROM media_asset WHERE owner_ref = ?;
 
 selectAllPaths:
 SELECT relative_path FROM media_asset;

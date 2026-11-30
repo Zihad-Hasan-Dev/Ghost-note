@@ -44,7 +44,7 @@ import com.ghostnotes.ui.designsystem.TopLevelScreen
 import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
-fun ExploreScreen(onOpenObject: (GhostId) -> Unit, onCreate: () -> Unit, onOpenAr: () -> Unit, onFindInAr: (GhostId) -> Unit = {}, onMemories: () -> Unit = {}, vm: ExploreViewModel = koinViewModel()) {
+fun ExploreScreen(onOpenObject: (GhostId) -> Unit, onCreate: () -> Unit, onOpenAr: () -> Unit, onFindInAr: (GhostId) -> Unit = {}, onMemories: () -> Unit = {}, onTrails: () -> Unit = {}, vm: ExploreViewModel = koinViewModel()) {
     val today by vm.today.collectAsStateWithLifecycle()
     val here by vm.here.collectAsStateWithLifecycle()
     val capability by vm.capability.collectAsStateWithLifecycle()
@@ -71,6 +71,14 @@ fun ExploreScreen(onOpenObject: (GhostId) -> Unit, onCreate: () -> Unit, onOpenA
         )
 
         MemoriesCard(today, here, onOpenObject, onMemories, onVisited = vm::markVisited)
+
+        com.ghostnotes.ui.designsystem.GhostCard(onClick = onTrails) {
+            com.ghostnotes.ui.designsystem.CardTitle(com.ghostnotes.ui.designsystem.GhostIcons.Trail, "Trails & treasure hunts")
+            androidx.compose.material3.Text(
+                "Play your own journeys through real places, or continue one you started.",
+                style = androidx.compose.material3.MaterialTheme.typography.bodySmall, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
 
         SectionLabel("Device readiness")
         ArReadinessCard(capability, camera, onRequestCamera = { vm.requestCamera() }, onOpenSettings = vm::openSettings, onRecheck = { vm.recheckAr() })

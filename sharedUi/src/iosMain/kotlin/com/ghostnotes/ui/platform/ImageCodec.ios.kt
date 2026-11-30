@@ -29,6 +29,25 @@ actual object ImageCodec {
 
     actual fun encodeJpeg(image: ImageBitmap, quality: Int): ByteArray = encode(image, EncodedImageFormat.JPEG, quality)
 
+    actual fun encodeWebp(image: ImageBitmap, quality: Int): ByteArray = encode(image, EncodedImageFormat.WEBP, quality)
+
+    actual fun fromArgb(pixels: IntArray, width: Int, height: Int): ImageBitmap {
+        // Skia's N32 is BGRA in memory on Apple platforms: an ARGB int written little-endian is exactly B, G, R, A.
+        val bytes = ByteArray(width * height * 4)
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            bytes[i * 4] = (p and 0xFF).toByte()
+            bytes[i * 4 + 1] = ((p ushr 8) and 0xFF).toByte()
+            bytes[i * 4 + 2] = ((p ushr 16) and 0xFF).toByte()
+            bytes[i * 4 + 3] = ((p ushr 24) and 0xFF).toByte()
+        }
+        val bitmap = Bitmap()
+        bitmap.allocPixels(org.jetbrains.skia.ImageInfo(width, height, org.jetbrains.skia.ColorType.BGRA_8888, org.jetbrains.skia.ColorAlphaType.UNPREMUL))
+        bitmap.installPixels(bytes)
+        bitmap.setImmutable()
+        return bitmap.asComposeImageBitmap()
+    }
+
     private fun encode(image: ImageBitmap, format: EncodedImageFormat, quality: Int): ByteArray {
         val data = Image.makeFromBitmap(image.asSkiaBitmap()).encodeToData(format, quality.coerceIn(1, 100))
             ?: error("Bitmap could not be encoded")

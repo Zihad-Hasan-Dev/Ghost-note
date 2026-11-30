@@ -120,6 +120,7 @@ import platform.SceneKit.SCNGeometry
 import platform.SceneKit.SCNGeometryElement
 import platform.SceneKit.SCNGeometryPrimitiveTypeTriangles
 import platform.SceneKit.SCNGeometrySource
+import platform.SceneKit.SCNGeometrySourceSemanticColor
 import platform.SceneKit.SCNGeometrySourceSemanticNormal
 import platform.SceneKit.SCNGeometrySourceSemanticVertex
 import platform.SceneKit.SCNHitTestIgnoreHiddenNodesKey
@@ -788,7 +789,8 @@ class ArKitEngine(private val clock: AppClock) : ArEngine {
                 val geo = solidGeometry(v.mesh)
                 val m = SCNMaterial()
                 m.lightingModelName = SCNLightingModelPhysicallyBased
-                m.diffuse.contents = UIColor(red = ((v.colorArgb shr 16) and 0xFF) / 255.0, green = ((v.colorArgb shr 8) and 0xFF) / 255.0, blue = (v.colorArgb and 0xFF) / 255.0, alpha = 1.0)
+                m.diffuse.contents = if (v.mesh.colors != null) UIColor.whiteColor
+                    else UIColor(red = ((v.colorArgb shr 16) and 0xFF) / 255.0, green = ((v.colorArgb shr 8) and 0xFF) / 255.0, blue = (v.colorArgb and 0xFF) / 255.0, alpha = 1.0)
                 val (metal, rough) = when (v.material) {
                     MaterialKind.MATTE -> 0.0 to 0.9
                     MaterialKind.GLOSSY -> 0.0 to 0.25
@@ -890,7 +892,9 @@ class ArKitEngine(private val clock: AppClock) : ArEngine {
         val normals = SCNGeometrySource.geometrySourceWithData(data, SCNGeometrySourceSemanticNormal, count, true, 3, 4, 12, 24)
         val indices = IntArray(mesh.vertexCount) { it }
         val element = SCNGeometryElement.geometryElementWithData(indices.toByteArrayNative().toNSData(), SCNGeometryPrimitiveTypeTriangles, count / 3, 4)
-        SCNGeometry.geometryWithSources(listOf(vertices, normals), listOf(element))
+        // Phase 8: imported models carry a colour per corner (SceneKit multiplies it with the material's white diffuse).
+        val colors = mesh.colors?.let { c -> SCNGeometrySource.geometrySourceWithData(c.toByteArrayNative().toNSData(), SCNGeometrySourceSemanticColor, count, true, 3, 4, 0, 12) }
+        SCNGeometry.geometryWithSources(listOfNotNull(vertices, normals, colors), listOf(element))
     }
 
     private fun screenScale(): Double = UIScreen.mainScreen.scale

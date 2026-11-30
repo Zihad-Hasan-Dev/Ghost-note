@@ -71,7 +71,7 @@ fun DrawScope.drawWaveform(
 /** The compact "audio thumbnail": the trimmed waveform and its length. */
 @Composable
 fun AudioThumbnail(audio: Audio, modifier: Modifier = Modifier, color: Color = Color(0xFF8EB89D)) {
-    val bars = Waveform.slice(audio.waveform, audio.durationMs, audio.trimStartMs, audio.trimEndMs).let { Waveform.downsample(it, 24) }
+    val bars = Waveform.downsample(com.ghostnotes.shared.domain.creative.AudioPrograms.overview(audio, 72), 24)
     Canvas(modifier) { drawWaveform(bars, color) }
 }
 
@@ -79,7 +79,8 @@ fun AudioThumbnail(audio: Audio, modifier: Modifier = Modifier, color: Color = C
 @Composable
 fun AudioCard(title: String, audio: Audio, objectStyle: ObjectStyle, modifier: Modifier = Modifier, scale: Float = 1f, progress: Float = -1f) {
     val accent = objectStyle.glowColor?.toColor() ?: Color(0xFF8EB89D)
-    val bars = Waveform.slice(audio.waveform, audio.durationMs, audio.trimStartMs, audio.trimEndMs).let { Waveform.downsample(it, 48) }
+    // The edited timeline (Phase 8: every clip, trims and cuts applied).
+    val bars = Waveform.downsample(com.ghostnotes.shared.domain.creative.AudioPrograms.overview(audio, 144), 48)
     Column(
         modifier
             .width((300 * scale).dp)
@@ -94,7 +95,7 @@ fun AudioCard(title: String, audio: Audio, objectStyle: ObjectStyle, modifier: M
             }
             Column(Modifier.weight(1f).padding(start = (10 * scale).dp)) {
                 Text(title, color = Color(0xFFEDF2F4), fontSize = (15 * scale).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(Waveform.formatDuration(audio.trimmedDurationMs), color = Color(0xFF8C9FA8), fontSize = (12 * scale).sp)
+                Text(Waveform.formatDuration(com.ghostnotes.shared.domain.creative.AudioPrograms.totalMs(audio)) + (if (audio.clips.size > 1) " · ${audio.clips.size} clips" else "") + (if (audio.loop) " · loop" else "") + (if (audio.speed != 1f) " · ${audio.speed}×" else ""), color = Color(0xFF8C9FA8), fontSize = (12 * scale).sp)
             }
         }
         Canvas(Modifier.fillMaxWidth().height((44 * scale).dp)) { drawWaveform(bars, accent, progress = progress) }

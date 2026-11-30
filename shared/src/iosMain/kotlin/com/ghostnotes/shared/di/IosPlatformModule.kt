@@ -43,7 +43,7 @@ val iosPlatformModule = module {
     single { IosPermissionController() } bind PermissionController::class
     single<SecureStore> { IosSecureStore() }
     single<SpatialCapabilityChecker> { ArKitCapabilityChecker() }
-    single { IosMediaServices() } binds arrayOf(MediaPicker::class, FileExporter::class)
+    single { IosMediaServices() } binds arrayOf(MediaPicker::class, FileExporter::class, com.ghostnotes.shared.platform.FilePicker::class)
     single<AudioRecorder> { IosAudioRecorder() }
     single { AudioPlayerFactory { IosAudioPlayer() } }
     single { ArKitEngine(get()) } bind ArEngine::class

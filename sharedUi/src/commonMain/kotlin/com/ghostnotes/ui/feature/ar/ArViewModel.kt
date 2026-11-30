@@ -106,6 +106,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -172,6 +173,10 @@ class ArViewModel(
     /** Phase 7: members of locked collections are not shown; unlocked protected ghosts are shown decrypted. */
     private val locks: com.ghostnotes.shared.domain.special.CollectionLockService? = null,
     private val protection: com.ghostnotes.shared.domain.special.ProtectionService? = null,
+    /** Phase 8: a ghost found here completes "find it in AR" stops of a trail being played; fixes unlock stops. */
+    private val trailPlay: com.ghostnotes.shared.domain.trails.TrailPlayService? = null,
+    /** Phase 8: imported 3D models (parsed, textures baked to colours) for solid AR objects. */
+    private val models: com.ghostnotes.ui.media.ModelLoader? = null,
 ) : ViewModel() {
     private val log = Logger.withTag("ArScreen")
     private val sharing = SharingStarted.WhileSubscribed(5_000)
@@ -199,6 +204,7 @@ class ArViewModel(
         .map { it.isGranted && location.availability() == LocationAvailability.AVAILABLE }
         .distinctUntilChanged()
         .flatMapLatest { ok -> if (ok) location.updates(3_000).catch { log.w(it) { "Location updates failed" } } else flowOf(null) }
+        .onEach { f -> if (f != null) trailPlay?.onFix(f) }
         .stateIn(viewModelScope, sharing, null)
 
     /**
@@ -225,6 +231,9 @@ class ArViewModel(
     private val _message = MutableStateFlow<ArMessage?>(null)
     val message: StateFlow<ArMessage?> = _message.asStateFlow()
     private val _textures = MutableStateFlow<Map<String, BakedTexture>>(emptyMap())
+    /** Phase 8: GPU meshes of imported models, by [com.ghostnotes.shared.domain.model3d.ModelMeshes.key]. */
+    private val _meshes = MutableStateFlow<Map<String, com.ghostnotes.shared.domain.spatial.ar.RenderMesh>>(emptyMap())
+    private val meshRequests = HashSet<String>()
     private val live = MutableStateFlow<LiveEdit?>(null)
     private val _found = MutableStateFlow<FoundEvent?>(null)
     /** The latest ghost found again in this session; the screen shows it briefly. */
@@ -233,7 +242,10 @@ class ArViewModel(
     private val _controls = MutableStateFlow(ArCameraControls())
     val controls: StateFlow<ArCameraControls> = _controls.asStateFlow()
     private val _scene = MutableStateFlow<List<ArNode>>(emptyList())
-    private val player = playerFactory.create()
+    /** Phase 8: plays an audio ghost's edited timeline (clips, cuts, fades, speed, loop). */
+    private val player = com.ghostnotes.shared.platform.ProgramPlayer(playerFactory, viewModelScope) { assetId ->
+        (media.get(assetId) as? AppResult.Ok)?.value?.let { media.absolutePath(it) }
+    }
     val playerState = player.state
     private val _playingObject = MutableStateFlow<GhostId?>(null)
     val playingObject: StateFlow<GhostId?> = _playingObject.asStateFlow()
@@ -340,7 +352,7 @@ class ArViewModel(
         if (placeObjectId.isNotBlank()) _mode.value = ArMode.Placing(GhostId(placeObjectId), replacing = false)
         // Keep the native scene in sync with what is known.
         viewModelScope.launch {
-            combine(listOf<kotlinx.coroutines.flow.Flow<Any?>>(nearby, _mode, _preview, _selected, _textures, live, player.state, _playingObject)) { it.size }.collect { buildScene() }
+            combine(listOf<kotlinx.coroutines.flow.Flow<Any?>>(nearby, _mode, _preview, _selected, _textures, live, player.state, _playingObject, _meshes)) { it.size }.collect { buildScene() }
         }
         viewModelScope.launch {
             settings.map { ArDisplayOptions(it.arShowPlanes, it.arShowFeaturePoints, animate = it.arAnimations && !it.reduceMotion) }
@@ -365,6 +377,7 @@ class ArViewModel(
                     announced += g.placement.id
                     if (lock.method != LockMethod.PLACED_THIS_SESSION) {
                         _found.value = FoundEvent(g.placement.id, g.obj.title, lock.method, clock.now().toEpochMilliseconds())
+                        trailPlay?.let { t -> launch { t.onGhostFoundInAr(g.obj.id.value) } }
                     }
                 }
                 // A ghost lost again (new session) may be announced again when it is found.
@@ -406,7 +419,7 @@ class ArViewModel(
     }
 
     private fun visualForCard(obj: GhostObject, c: GhostContent): ArVisual? = when (c) {
-        is Model3D -> ArVisual.Solid(RenderMeshes.forModel(c), c.color, c.material, RenderMeshes.extent(c), Quaternions.degToRad(c.yawDeg))
+        is Model3D -> solidMesh(c)?.let { mesh -> ArVisual.Solid(mesh, c.color, c.material, RenderMeshes.extent(c), Quaternions.degToRad(c.yawDeg)) }
         is GhostContent.Unsupported -> null
         else -> _textures.value[textureKey(obj)]?.let {
             ArVisual.Card(
@@ -422,15 +435,37 @@ class ArViewModel(
     }
 
     private fun audioVisual(obj: GhostObject, a: Audio): AudioVisual {
-        val levels = Waveform.slice(a.waveform, a.durationMs, a.trimStartMs, a.trimEndMs)
+        val levels = com.ghostnotes.shared.domain.creative.AudioPrograms.overview(a, 96)
         val st = player.state.value
         val mine = _playingObject.value == obj.id
         val playing = mine && st.status == PlayerStatus.PLAYING
-        val progress = if (mine && a.trimmedDurationMs > 0) ((st.positionMs - a.trimStartMs).toFloat() / a.trimmedDurationMs).coerceIn(0f, 1f) else 0f
+        val total = com.ghostnotes.shared.domain.creative.AudioPrograms.totalMs(a)
+        val progress = if (mine && total > 0) (st.positionMs.toFloat() / total).coerceIn(0f, 1f) else 0f
         return AudioVisual(levels, playing, if (mine) progress else 0f)
     }
 
     private fun isSolid(obj: GhostObject?) = obj?.content is Model3D
+
+    /**
+     * The mesh of a 3D object: a built-in shape at once; an imported model once it has been loaded (it is requested
+     * here and appears a moment later; nothing is drawn for it until then).
+     */
+    private fun solidMesh(c: Model3D): com.ghostnotes.shared.domain.spatial.ar.RenderMesh? {
+        val id = c.modelId ?: return com.ghostnotes.shared.domain.model3d.ModelMeshes.primitive(c)
+        val key = com.ghostnotes.shared.domain.model3d.ModelMeshes.key(c)
+        _meshes.value[key]?.let { return it }
+        val loader = models ?: return null
+        if (meshRequests.add(key)) viewModelScope.launch {
+            when (val r = loader.baked(id)) {
+                is AppResult.Ok -> {
+                    val mesh = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { com.ghostnotes.shared.domain.model3d.ModelMeshes.imported(c, r.value) }
+                    _meshes.update { it + (key to mesh) }
+                }
+                is AppResult.Err -> { log.w { "3D model $id could not be loaded: ${r.error.message}" }; meshRequests.remove(key) }
+            }
+        }
+        return null
+    }
 
     // ───────────── Scene ─────────────
 
@@ -897,14 +932,12 @@ class ArViewModel(
             _message.value = ArMessage("Open its page to play it (it is sealed, locked or secret)", false)
             return@launch
         }
-        if (_playingObject.value != obj.id) {
+        if (_playingObject.value != obj.id || player.loadedKey != audio.hashCode().toString()) {
             player.pause()
-            val path = (media.get(audio.audioAssetId) as? AppResult.Ok)?.value?.let { media.absolutePath(it) }
-            if (path == null || player.load(path) !is AppResult.Ok) { _message.value = ArMessage("This recording could not be played", true); return@launch }
-            player.setWindow(audio.trimStartMs, audio.trimEndMs)
+            if (player.load(audio, audio.hashCode().toString()) !is AppResult.Ok) { _message.value = ArMessage("This recording could not be played", true); return@launch }
             _playingObject.value = obj.id
         }
-        if (player.state.value.status == PlayerStatus.PLAYING) player.pause() else player.play()
+        player.toggle()
     }
 
     fun stopPlayback() { if (player.state.value.status == PlayerStatus.PLAYING) player.pause() }

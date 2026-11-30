@@ -33,6 +33,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import com.ghostnotes.shared.domain.creative.SelectionGeometry
 import com.ghostnotes.shared.domain.model.BrushKind
 import com.ghostnotes.shared.domain.model.DrawOp
 import com.ghostnotes.ui.render.FillCache
@@ -42,6 +45,7 @@ import com.ghostnotes.ui.render.drawLayerOps
 import com.ghostnotes.ui.render.drawPaper
 import com.ghostnotes.ui.render.drawShapeOp
 import com.ghostnotes.ui.render.drawStrokeOp
+import com.ghostnotes.ui.render.polygonPath
 import kotlin.math.min
 
 /** View zoom and pan, kept outside the document so it is never saved or undone. */
@@ -63,10 +67,13 @@ private class Geometry {
     fun toCanvas(p: Offset) = Offset((p.x - origin.x) / scale, (p.y - origin.y) / scale)
 }
 
+private val selectionTools = setOf(CanvasTool.SELECT_RECT, CanvasTool.SELECT_LASSO)
+
 /**
  * The drawing surface. One finger draws with the current tool; two fingers always zoom and pan the
  * view (and cancel a stroke that had just started). Every layer is a separate offscreen-composited
- * canvas, so the eraser only removes pixels from its own layer, and layers keep their opacity.
+ * canvas, so the eraser only removes pixels from its own layer, and layers keep their opacity. A document
+ * with blend modes, clipping or effects shows its finished render (made in the background) instead.
  */
 @Composable
 fun DrawingCanvas(
@@ -78,6 +85,7 @@ fun DrawingCanvas(
     modifier: Modifier = Modifier,
 ) {
     val live = remember { mutableStateListOf<Float>() }
+    val lasso = remember { mutableStateListOf<Float>() }
     var shapeStart by remember { mutableStateOf<Offset?>(null) }
     var shapeEnd by remember { mutableStateOf<Offset?>(null) }
     val state by rememberUpdatedState(ui)
@@ -96,6 +104,7 @@ fun DrawingCanvas(
         val transform: DrawScope.(DrawScope.() -> Unit) -> Unit = { block ->
             withTransform({ translate(origin.x, origin.y); scale(scale, scale, Offset.Zero) }) { block() }
         }
+        val composite = ui.composite
 
         // Canvas area, paper and transparency hint.
         Canvas(Modifier.fillMaxSize()) {
@@ -111,52 +120,61 @@ fun DrawingCanvas(
                         y += cell; row++
                     }
                 }
-                drawPaper(doc)
+                if (composite == null) drawPaper(doc)
                 drawRect(Color.White.copy(alpha = 0.18f), Offset.Zero, area, style = Stroke(1.5f / scale))
             }
         }
 
         val renderTick = ui.renderVersion
-        for (layer in doc.layers) {
-            if (!layer.visible) continue
-            val isActive = layer.id == ui.activeLayerId
-            Canvas(
-                Modifier.fillMaxSize().graphicsLayer {
-                    alpha = layer.opacity
-                    compositingStrategy = CompositingStrategy.Offscreen
-                },
-            ) {
+        if (composite != null) {
+            // The finished look (blend modes, clipping, effects), plus the stroke being drawn.
+            Canvas(Modifier.fillMaxSize().semantics { contentDescription = "Drawing with effects" }) {
                 @Suppress("UNUSED_EXPRESSION") renderTick
                 transform {
-                    clipRect(0f, 0f, doc.width.toFloat(), doc.height.toFloat()) {
-                        drawLayerOps(layer.ops, fills, images)
-                        if (isActive) {
-                            if (live.size >= 3) {
-                                val eraser = state.tool == CanvasTool.ERASER
-                                drawStrokeOp(
-                                    DrawOp.Stroke(
-                                        "live", if (eraser) BrushKind.ERASER else state.brush, state.color,
-                                        if (eraser) state.eraserWidth else state.width, if (eraser) 1f else state.opacity, live.toList(),
-                                    ),
-                                )
-                            }
-                            val a = shapeStart; val b = shapeEnd
-                            if (a != null && b != null) drawShapeOp(DrawOp.Shape("live", state.shape, a.x, a.y, b.x, b.y, state.color, state.width, state.shapeFill))
+                    drawImage(composite, dstOffset = IntOffset.Zero, dstSize = IntSize(doc.width, doc.height))
+                }
+            }
+            Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = ui.activeLayer.opacity; compositingStrategy = CompositingStrategy.Offscreen }) {
+                transform { clipRect(0f, 0f, doc.width.toFloat(), doc.height.toFloat()) { drawLive(state, live, shapeStart, shapeEnd) } }
+            }
+        } else {
+            for (layer in doc.layers) {
+                if (!layer.visible) continue
+                val isActive = layer.id == ui.activeLayerId
+                Canvas(
+                    Modifier.fillMaxSize().graphicsLayer {
+                        alpha = layer.opacity
+                        compositingStrategy = CompositingStrategy.Offscreen
+                    },
+                ) {
+                    @Suppress("UNUSED_EXPRESSION") renderTick
+                    transform {
+                        clipRect(0f, 0f, doc.width.toFloat(), doc.height.toFloat()) {
+                            drawLayerOps(layer.ops, fills, images)
+                            if (isActive) drawLive(state, live, shapeStart, shapeEnd)
                         }
                     }
                 }
             }
         }
 
-        // Pending image with its outline, above everything.
-        ui.pendingImage?.let { p ->
-            Canvas(Modifier.fillMaxSize()) {
-                transform {
+        // Pending image with its outline, the image being edited, and the selection, above everything.
+        Canvas(Modifier.fillMaxSize()) {
+            transform {
+                ui.pendingImage?.let { p ->
                     drawImageOp(p, images)
-                    rotate(p.rotationDeg, Offset(p.cx, p.cy)) {
-                        drawRect(Color(0xFF8EB89D), Offset(p.cx - p.width / 2, p.cy - p.height / 2), Size(p.width, p.height),
-                            style = Stroke(2f / scale, pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f / scale, 8f / scale))))
-                    }
+                    outline(p, scale)
+                }
+                ui.selectedImage?.takeIf { ui.tool == CanvasTool.EDIT_IMAGE }?.let { outline(it, scale) }
+                val sel = ui.shownSelection
+                if (sel != null) {
+                    val path = polygonPath(sel)
+                    drawPath(path, Color.Black.copy(alpha = 0.7f), style = Stroke(2.5f / scale))
+                    drawPath(path, Color.White, style = Stroke(1.5f / scale, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f / scale, 6f / scale))))
+                }
+                if (lasso.size >= 4) {
+                    val path = polygonPath(lasso.toList())
+                    drawPath(path, Color(0xFF8EB89D), style = Stroke(1.5f / scale, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f / scale, 6f / scale))))
                 }
             }
         }
@@ -175,41 +193,52 @@ fun DrawingCanvas(
                             CanvasTool.BRUSH, CanvasTool.ERASER -> { live.clear(); live.add(start.x); live.add(start.y); live.add(down.pressure) }
                             CanvasTool.STROKE_ERASER -> { vm.beginStrokeErase(); vm.strokeEraseAt(start.x, start.y) }
                             CanvasTool.SHAPE -> { shapeStart = start; shapeEnd = start }
+                            CanvasTool.SELECT_RECT -> { shapeStart = start; shapeEnd = start; lasso.clear() }
+                            CanvasTool.SELECT_LASSO -> { lasso.clear(); lasso.add(start.x); lasso.add(start.y) }
+                            CanvasTool.TRANSFORM, CanvasTool.EDIT_IMAGE -> vm.beginGesture()
                             else -> Unit
                         }
                         down.consume()
+                        var moved = false
                         while (true) {
                             val event = awaitPointerEvent()
                             val pressed = event.changes.filter { it.pressed }
                             if (pressed.isEmpty()) break
-                            if (pressed.size >= 2 || tool == CanvasTool.PAN || tool == CanvasTool.IMAGE) {
+                            val manipulates = tool == CanvasTool.IMAGE || tool == CanvasTool.TRANSFORM || (tool == CanvasTool.EDIT_IMAGE && state.selectedImageId != null)
+                            if (pressed.size >= 2 || tool == CanvasTool.PAN || manipulates) {
                                 if (!multiTouch && pressed.size >= 2) {
                                     multiTouch = true
-                                    live.clear(); shapeStart = null; shapeEnd = null
+                                    live.clear(); lasso.clear(); shapeStart = null; shapeEnd = null
                                 }
                                 val zoom = event.calculateZoom()
                                 val pan = event.calculatePan()
-                                if (tool == CanvasTool.IMAGE) {
-                                    vm.transformPendingImage(pan.x / geo.scale, pan.y / geo.scale, zoom, event.calculateRotation())
-                                } else {
-                                    // Zoom around the fingers' centroid: the canvas point under it stays under it.
-                                    val centroid = event.calculateCentroid(useCurrent = true)
-                                    val c = if (centroid == Offset.Unspecified) Offset(geo.viewW / 2, geo.viewH / 2) else centroid
-                                    val q = (c - geo.origin) / geo.scale
-                                    val newZoom = (viewport.zoom * zoom).coerceIn(0.5f, 8f)
-                                    val newScale = geo.fit * newZoom
-                                    val newCenter = Offset((geo.viewW - geo.docW * newScale) / 2f, (geo.viewH - geo.docH * newScale) / 2f)
-                                    viewport.pan = c + pan - q * newScale - newCenter
-                                    viewport.zoom = newZoom
+                                if (pan != Offset.Zero || zoom != 1f) moved = true
+                                when {
+                                    tool == CanvasTool.IMAGE -> vm.transformPendingImage(pan.x / geo.scale, pan.y / geo.scale, zoom, event.calculateRotation())
+                                    tool == CanvasTool.TRANSFORM -> vm.transformSelection(pan.x / geo.scale, pan.y / geo.scale, zoom, event.calculateRotation())
+                                    tool == CanvasTool.EDIT_IMAGE && state.selectedImageId != null -> vm.transformSelectedImage(pan.x / geo.scale, pan.y / geo.scale, zoom, event.calculateRotation())
+                                    else -> {
+                                        // Zoom around the fingers' centroid: the canvas point under it stays under it.
+                                        val centroid = event.calculateCentroid(useCurrent = true)
+                                        val c = if (centroid == Offset.Unspecified) Offset(geo.viewW / 2, geo.viewH / 2) else centroid
+                                        val q = (c - geo.origin) / geo.scale
+                                        val newZoom = (viewport.zoom * zoom).coerceIn(0.5f, 8f)
+                                        val newScale = geo.fit * newZoom
+                                        val newCenter = Offset((geo.viewW - geo.docW * newScale) / 2f, (geo.viewH - geo.docH * newScale) / 2f)
+                                        viewport.pan = c + pan - q * newScale - newCenter
+                                        viewport.zoom = newZoom
+                                    }
                                 }
                             } else if (!multiTouch) {
                                 val ch = pressed.first()
                                 if (ch.positionChanged()) {
+                                    moved = true
                                     val p = geo.toCanvas(ch.position)
                                     when (tool) {
                                         CanvasTool.BRUSH, CanvasTool.ERASER -> { live.add(p.x); live.add(p.y); live.add(ch.pressure) }
                                         CanvasTool.STROKE_ERASER -> vm.strokeEraseAt(p.x, p.y)
-                                        CanvasTool.SHAPE -> shapeEnd = p
+                                        CanvasTool.SHAPE, CanvasTool.SELECT_RECT -> shapeEnd = p
+                                        CanvasTool.SELECT_LASSO -> { lasso.add(p.x); lasso.add(p.y) }
                                         else -> Unit
                                     }
                                 }
@@ -221,12 +250,47 @@ fun DrawingCanvas(
                                 CanvasTool.BRUSH, CanvasTool.ERASER -> vm.commitStroke(live.toList())
                                 CanvasTool.SHAPE -> { val a = shapeStart; val b = shapeEnd; if (a != null && b != null) vm.commitShape(a.x, a.y, b.x, b.y) }
                                 CanvasTool.FILL -> vm.fillAt(start.x, start.y)
+                                CanvasTool.SELECT_RECT -> {
+                                    val a = shapeStart; val b = shapeEnd
+                                    if (a != null && b != null && moved) vm.setSelection(SelectionGeometry.rect(a.x, a.y, b.x, b.y)) else vm.clearSelection()
+                                }
+                                CanvasTool.SELECT_LASSO -> if (lasso.size >= 6) vm.setSelection(lasso.toList()) else vm.clearSelection()
+                                CanvasTool.EDIT_IMAGE -> if (!moved) vm.selectImageAt(start.x, start.y)
                                 else -> Unit
                             }
                         }
-                        live.clear(); shapeStart = null; shapeEnd = null
+                        live.clear(); lasso.clear(); shapeStart = null; shapeEnd = null
                     }
                 },
-        ) {}
+        ) {
+            // The rectangle being dragged by the rectangle selection tool.
+            val a = shapeStart; val b = shapeEnd
+            if (state.tool == CanvasTool.SELECT_RECT && a != null && b != null) transform {
+                drawPath(polygonPath(SelectionGeometry.rect(a.x, a.y, b.x, b.y)), Color(0xFF8EB89D), style = Stroke(1.5f / scale, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f / scale, 6f / scale))))
+            }
+        }
+    }
+}
+
+/** The stroke or shape being drawn right now. */
+private fun DrawScope.drawLive(state: CanvasUi, live: List<Float>, shapeStart: Offset?, shapeEnd: Offset?) {
+    if (live.size >= 3) {
+        val eraser = state.tool == CanvasTool.ERASER
+        drawStrokeOp(
+            DrawOp.Stroke(
+                "live", if (eraser) BrushKind.ERASER else state.brush, state.color,
+                if (eraser) state.eraserWidth else state.width, if (eraser) 1f else state.opacity, live.toList(),
+                custom = if (!eraser && state.brush == BrushKind.CUSTOM) state.custom else null,
+            ),
+        )
+    }
+    val a = shapeStart; val b = shapeEnd
+    if (state.tool == CanvasTool.SHAPE && a != null && b != null) drawShapeOp(DrawOp.Shape("live", state.shape, a.x, a.y, b.x, b.y, state.color, state.width, state.shapeFill))
+}
+
+private fun DrawScope.outline(p: DrawOp.Image, scale: Float) {
+    rotate(p.rotationDeg, Offset(p.cx, p.cy)) {
+        drawRect(Color(0xFF8EB89D), Offset(p.cx - p.width / 2, p.cy - p.height / 2), Size(p.width, p.height),
+            style = Stroke(2f / scale, pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f / scale, 8f / scale))))
     }
 }

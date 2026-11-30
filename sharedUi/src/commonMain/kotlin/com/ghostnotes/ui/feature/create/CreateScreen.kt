@@ -15,7 +15,7 @@ import com.ghostnotes.ui.designsystem.TopLevelScreen
 import com.ghostnotes.ui.feature.studio.StudioRegistry
 
 @Composable
-fun CreateScreen(onOpenStudio: (GhostObjectType) -> Unit, onTimeCapsule: () -> Unit = {}) {
+fun CreateScreen(onOpenStudio: (GhostObjectType) -> Unit, onTimeCapsule: () -> Unit = {}, onNewTrail: (com.ghostnotes.shared.domain.trails.TrailKind) -> Unit = {}, onTrails: () -> Unit = {}, onModels: () -> Unit = {}) {
     TopLevelScreen(title = "Create", subtitle = "Make something to leave in the world") {
         SectionLabel("Creation studio")
         Column(verticalArrangement = Arrangement.spacedBy(GhostTheme.spacing.sm)) {
@@ -26,6 +26,24 @@ fun CreateScreen(onOpenStudio: (GhostObjectType) -> Unit, onTimeCapsule: () -> U
                 }
             }
         }
+        SectionLabel("Journeys")
+        GhostCard(onClick = { onNewTrail(com.ghostnotes.shared.domain.trails.TrailKind.TRAIL) }) {
+            CardTitle(com.ghostnotes.ui.designsystem.GhostIcons.Trail, "Ghost trail")
+            Text("A journey through real places: ordered stops with clues, instructions, hints and challenges. Track your progress and replay it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        GhostCard(onClick = { onNewTrail(com.ghostnotes.shared.domain.trails.TrailKind.TREASURE_HUNT) }) {
+            CardTitle(com.ghostnotes.ui.designsystem.GhostIcons.Treasure, "Treasure hunt")
+            Text("Hidden clues that unlock one by one when you reach each spot, visual hints, riddles and a final reward.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        GhostCard(onClick = onTrails) {
+            CardTitle(com.ghostnotes.ui.designsystem.GhostIcons.Flag, "All trails & hunts")
+            Text("Play, edit and replay the ones you made.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        GhostCard(onClick = onModels) {
+            CardTitle(com.ghostnotes.ui.designsystem.GhostIcons.Import, "3D model library")
+            Text("Import glTF / GLB / OBJ models and manage them; use them in 3D objects.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+
         SectionLabel("Special")
         GhostCard(onClick = onTimeCapsule) {
             CardTitle(com.ghostnotes.ui.designsystem.GhostIcons.Hourglass, "Time capsule")

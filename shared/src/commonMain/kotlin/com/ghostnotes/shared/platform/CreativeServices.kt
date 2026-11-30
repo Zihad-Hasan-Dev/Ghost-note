@@ -32,6 +32,18 @@ interface MediaPicker {
     }
 }
 
+/** Phase 8: a file the user chose with the system file picker. */
+class PickedFile(val name: String, val bytes: ByteArray)
+
+/**
+ * Phase 8: opens a file the user chooses (Android: the system "Open" document picker; iOS: the Files document
+ * picker). Only the chosen file is shared with the app; no storage permission is needed.
+ */
+interface FilePicker {
+    /** Returns null if the user cancelled. Files larger than [maxBytes] are refused before they are read. */
+    suspend fun pickFile(mimeTypes: List<String>, maxBytes: Long): AppResult<PickedFile?>
+}
+
 /** Saves a file somewhere the user chooses (Android: system "Save as" dialog; iOS: share sheet). */
 interface FileExporter {
     /** Returns true if the file was saved, false if the user cancelled. */
@@ -48,6 +60,13 @@ data class RecorderState(
     val level: Float = 0f,
 )
 
+/**
+ * Phase 8: what the microphone is set up for. VOICE uses the platform's voice processing (noise suppression,
+ * gain control); AMBIENT records the surroundings as they are: unprocessed where the device offers it, stereo,
+ * 48 kHz, and up to 30 minutes.
+ */
+enum class RecordingMode { VOICE, AMBIENT }
+
 /** The result of a finished recording: the file, its length, and the levels sampled while recording. */
 class Recording(val path: String, val mimeType: String, val extension: String, val durationMs: Long, val levels: List<Float>)
 
@@ -55,7 +74,7 @@ interface AudioRecorder {
     val state: StateFlow<RecorderState>
 
     /** Starts recording to a new file in the cache folder. Needs the microphone permission. */
-    suspend fun start(): AppResult<Unit>
+    suspend fun start(mode: RecordingMode = RecordingMode.VOICE): AppResult<Unit>
     fun pause(): AppResult<Unit>
     fun resume(): AppResult<Unit>
 
@@ -89,6 +108,10 @@ interface AudioPlayer {
     fun play()
     fun pause()
     fun seekTo(positionMs: Long)
+    /** Phase 8: playback speed (0.5..2), keeping the pitch where the platform can. */
+    fun setSpeed(speed: Float)
+    /** Phase 8: volume 0..1 (fades and clip gain). */
+    fun setVolume(volume: Float)
     fun release()
 }
 

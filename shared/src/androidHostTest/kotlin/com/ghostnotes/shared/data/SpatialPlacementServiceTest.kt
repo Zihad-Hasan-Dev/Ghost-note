@@ -224,7 +224,7 @@ class MigrationV3Test {
             assertEquals(PlacementStatus.GEO_ONLY, p.status)
             provider.close()
             // v2 goes through every migration to the current schema (v6 since Phase 7).
-            assertEquals(6L, GhostDatabase.Schema.version)
+            assertEquals(7L, GhostDatabase.Schema.version)
             assertEquals(GhostDatabase.Schema.version, DatabaseProvider.readUserVersion(dirs.databaseFile))
             assertTrue(File(dirs.root.toString(), "backups").listFiles().orEmpty().any { it.name.startsWith("ghostnotes-v2-") })
         } finally {

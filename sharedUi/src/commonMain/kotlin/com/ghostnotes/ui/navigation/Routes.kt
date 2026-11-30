@@ -12,7 +12,7 @@ import kotlinx.serialization.Serializable
 @Serializable data object SettingsRoute
 
 /** A creation studio. [type] is a GhostObjectType storage key; an empty [objectId] creates a new object. */
-@Serializable data class StudioRoute(val type: String, val objectId: String = "", val capsule: Boolean = false)
+@Serializable data class StudioRoute(val type: String, val objectId: String = "", val capsule: Boolean = false, val modelId: String = "")
 @Serializable data class ObjectDetailRoute(val objectId: String)
 /** The AR camera. [placeObjectId] starts placing that object; [focusObjectId] highlights one to find. */
 @Serializable data class ArRoute(val placeObjectId: String = "", val focusObjectId: String = "")
@@ -44,6 +44,17 @@ import kotlinx.serialization.Serializable
 /** A new memory for [objectId] when [momentId] is empty; otherwise edits that memory. */
 @Serializable data class MomentEditorRoute(val objectId: String, val momentId: String = "")
 @Serializable data object RemindersRoute
+/** Phase 8: trails and treasure hunts. */
+@Serializable data object TrailsRoute
+/** Edits [trailId], or creates a new trail of [kind] (a TrailKind key) when it is empty. */
+@Serializable data class TrailEditorRoute(val trailId: String = "", val kind: String = "trail")
+/** Edits [stopId] of [trailId], or adds a stop when it is empty. */
+@Serializable data class StopEditorRoute(val trailId: String, val stopId: String = "")
+@Serializable data class TrailPlayRoute(val trailId: String)
+/** Phase 8: every audio clip in one place. */
+@Serializable data object SoundsRoute
+/** Phase 8: the local 3D model library. */
+@Serializable data object ModelLibraryRoute
 @Serializable data object PermissionsRoute
 @Serializable data object DiagnosticsRoute
 @Serializable data object AboutRoute

@@ -42,7 +42,10 @@ import kotlin.math.pow
 
 private fun nowMs(): Long = (NSProcessInfo.processInfo.systemUptime * 1000).toLong()
 
-/** Voice recording with AVAudioRecorder: AAC (.m4a), mono, 44.1 kHz, 128 kbps, with metering. */
+/**
+ * Voice recording with AVAudioRecorder: AAC (.m4a), mono, 44.1 kHz, 128 kbps, with metering. Phase 8 ambient mode
+ * uses the session's measurement mode (no voice processing), stereo, 48 kHz, 192 kbps, up to 30 minutes.
+ */
 class IosAudioRecorder : AudioRecorder {
     private val log = Logger.withTag("AudioRecorder")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -56,18 +59,22 @@ class IosAudioRecorder : AudioRecorder {
     private val levels = ArrayList<Float>()
     private var accumulatedMs = 0L
     private var segmentStartedAt = 0L
+    private var maxMs = Audio.MAX_RECORDING_MS
 
-    override suspend fun start(): AppResult<Unit> = appCatching(mapError = { AppError.Storage("Could not start recording", it) }) {
+    override suspend fun start(mode: RecordingMode): AppResult<Unit> = appCatching(mapError = { AppError.Storage("Could not start recording", it) }) {
         discard()
+        val ambient = mode == RecordingMode.AMBIENT
+        maxMs = if (ambient) Audio.MAX_AMBIENT_MS else Audio.MAX_RECORDING_MS
         val session = AVAudioSession.sharedInstance()
         session.setCategory(AVAudioSessionCategoryPlayAndRecord, error = null)
+        session.setMode(if (ambient) platform.AVFAudio.AVAudioSessionModeMeasurement else platform.AVFAudio.AVAudioSessionModeDefault, error = null)
         session.setActive(true, error = null)
         val filePath = NSTemporaryDirectory() + "rec-${nowMs()}.m4a"
         val settings = mapOf<Any?, Any?>(
             AVFormatIDKey to NSNumber(unsignedInt = kAudioFormatMPEG4AAC),
-            AVSampleRateKey to NSNumber(double = 44_100.0),
-            AVNumberOfChannelsKey to NSNumber(int = 1),
-            AVEncoderBitRateKey to NSNumber(int = 128_000),
+            AVSampleRateKey to NSNumber(double = if (ambient) 48_000.0 else 44_100.0),
+            AVNumberOfChannelsKey to NSNumber(int = if (ambient) 2 else 1),
+            AVEncoderBitRateKey to NSNumber(int = if (ambient) 192_000 else 128_000),
         )
         val r = memScoped {
             val err = alloc<ObjCObjectVar<NSError?>>()
@@ -97,7 +104,7 @@ class IosAudioRecorder : AudioRecorder {
                 levels += level
                 val elapsed = accumulatedMs + (nowMs() - segmentStartedAt)
                 _state.update { it.copy(elapsedMs = elapsed, level = level) }
-                if (elapsed >= Audio.MAX_RECORDING_MS) { pause(); break }
+                if (elapsed >= maxMs) { pause(); break }
                 delay(50)
             }
         }
@@ -160,6 +167,8 @@ class IosAudioPlayer : AudioPlayer {
     private var ticker: Job? = null
     private var windowStart = 0L
     private var windowEnd = Long.MAX_VALUE
+    private var speed = 1f
+    private var volume = 1f
 
     override suspend fun load(path: String): AppResult<Long> = appCatching(mapError = { AppError.Storage("This recording could not be opened", it) }) {
         release()
@@ -168,7 +177,11 @@ class IosAudioPlayer : AudioPlayer {
             val created = AVAudioPlayer(contentsOfURL = NSURL.fileURLWithPath(path), error = err.ptr)
             if (err.value != null) null else created
         } ?: throw AppException(AppError.Storage("This recording could not be opened"))
+        // Playback speed needs rate support switched on before the player is prepared.
+        p.enableRate = true
         p.prepareToPlay()
+        p.rate = speed
+        p.volume = volume
         player = p
         val duration = (p.duration * 1000).toLong()
         windowStart = 0; windowEnd = duration
@@ -221,6 +234,16 @@ class IosAudioPlayer : AudioPlayer {
         val target = positionMs.coerceIn(windowStart, windowEnd)
         p.currentTime = target / 1000.0
         _state.update { it.copy(positionMs = target) }
+    }
+
+    override fun setSpeed(speed: Float) {
+        this.speed = speed.coerceIn(0.5f, 2f)
+        player?.rate = this.speed
+    }
+
+    override fun setVolume(volume: Float) {
+        this.volume = volume.coerceIn(0f, 1f)
+        player?.volume = this.volume
     }
 
     override fun release() {

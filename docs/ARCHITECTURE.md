@@ -463,3 +463,64 @@ the list, schedules exact alarms when allowed (inexact otherwise) and reschedule
 planned visits are noticed only while the app is open (no background location).
 
 **Schema v6** (`5.sqm`): `ghost_object.special_json`, `ghost_collection.lock_json`, table `ghost_moment`.
+
+## Ghost trails and advanced creative tools (Phase 8)
+
+```
+ TrailsScreen · TrailEditor · StopEditor · TrailPlayScreen (celebration, schematic map) · SoundsScreen · ModelLibraryScreen
+   ▼
+ TrailEngine · TrailAnswers                BrushEngine · SelectionGeometry · PixelEffects        AudioPrograms        ModelImport · ModelBaker · ModelPose · ModelMeshes
+   ▲          (shared, pure, unit-tested)  (shared, pure)                                       (shared, pure)       (shared, pure: glTF/GLB/OBJ parsing and baking)
+ TrailRepository ◄── TrailPlayService ◄── VisitTracker fixes (Explore, Map, Guide, trail play) + ArViewModel (fixes, ghosts found exactly)
+ CustomBrushRepository · ModelAssetRepository (SQLDelight)          ProgramPlayer ──► AudioPlayer (setSpeed / setVolume)
+```
+
+**Trails and treasure hunts are one model.** `ghost_trail` (kind, cover, settings incl. final reward) with ordered
+`trail_stop`s. A stop targets a ghost (follows its GPS position), a saved place, or a point; it keeps a coordinate
+snapshot so it still works if the ghost loses its location. `StopDetails` holds the clue, instructions, a visual hint
+(text, picture owned by the trail, or a hint ghost; optionally after N minutes), a challenge (riddle with salted
+SHA-256 answer fingerprints, a task to confirm, or "find the ghost in AR") and a found message. A treasure hunt is a
+trail with hunt defaults: ordered, locations secret (warmer/colder only, optional compass arrow), upcoming clues hidden,
+location-only unlocking, a reward.
+
+**Playing is data.** `trail_run` + `trail_checkin` (arrived/completed, method GPS/AR/manual/answer/task, distance,
+hints, wrong attempts). `TrailEngine.progress` decides each stop's state (locked/open/arrived/found), clue and location
+visibility, hint wait, warmth and the current stop; `TrailEngine.stats` gives completions, best time and the active run
+(replays). Unlocking: within the stop's radius + half the GPS error (≤ 25 m); fixes worse than 100 m never unlock.
+`TrailPlayService` turns fixes and AR sightings into check-ins and emits Arrived/Found/Completed/WrongAnswer events for
+the celebration UI. It only hears fixes the location screens already receive; nothing runs in the background.
+
+**Media owned by something else than a ghost.** `media_asset.owner_ref` = `trail:<id>` (covers, hint pictures) or
+`model:<id>` (imported 3D files). Owned files are stored unattached, owned in the same transaction as the rows, and
+unreferenced owned files are deleted after the commit; the startup sweep keeps owned files.
+
+**Advanced drawing (still a vector document).**
+| Feature | How |
+|---|---|
+| Brushes | 6 new stamp-engine brushes (watercolour, charcoal, crayon, dotted, ribbon, sparkle) and the user's own `CustomBrush` (tip, spacing, jitters, scatter, angle, follow-stroke, taper, pressure, flow, hue variation, roundness, glow) in `custom_brush`; a stroke copies its brush, so a drawing never depends on the library. `BrushEngine.stamps` is deterministic (seeded by the stroke id) |
+| Layers | blend modes (12), lock, clipping to the layer below, per-layer effects, merge down / flatten (composited into an image, exactly as seen) |
+| Selections | rectangle / lasso / all; `DrawOp.Lift` moves, scales, rotates, flips or duplicates the pixels of a region (computed like flood fills from the ops before it and cached), `ClearRegion`, `FillRegion`, copy to a new layer |
+| Image manipulation | crop, flips, brightness / contrast / saturation / hue and 7 filters as one colour matrix; move/resize/rotate placed images |
+| Canvas effects | `PixelEffects` (pure Kotlin, non-premultiplied ARGB): blur (3× box), glow, shadow, grain, pixelate, posterize, vignette, tint, mono, sepia, invert; per layer and on the whole canvas. A document that needs compositing is previewed from a background render (120 ms after a change) |
+| Export | PNG / JPEG / WebP / SVG, 25–200 %, transparent background, one layer; SVG keeps pen/marker/highlighter/neon strokes and shapes as vectors and embeds other layers as PNG |
+
+**Advanced audio is a non-destructive edit list.** `Audio.clips` (each: file, trim, cuts, gain, fades, name, voice/ambient),
+`markers`, `speed`, `loop`; Phase 2 recordings read as one clip. `AudioPrograms` maps clips to segments in program time,
+splits, cuts, fades, the overview waveform and validation. `ProgramPlayer` plays segments on the native player (new
+`AudioPlayer.setSpeed` / `setVolume`), switching files and windows, applying fades and looping; the studio, the detail
+page, AR and Sounds all use it. Ambient recording: Android `UNPROCESSED` (or `CAMCORDER`) source, stereo 48 kHz;
+iOS measurement mode; up to 30 minutes.
+
+**3D object studio.** `ModelImport` parses glTF 2.0 (.glb; .gltf with embedded data URIs) — scene/node hierarchy with
+TRS/matrix transforms, indexed/strip/fan triangles, all accessor component types, `COLOR_0`, `TEXCOORD_0`, base-colour
+factor and texture — and OBJ (polygons, negative indices, vertex colours, `usemtl`). Draco/meshopt are refused, limits
+are 150 000 triangles and 25 MB. `ModelBaker` normalises to the unit cube and bakes a colour per triangle corner
+(material × vertex colour × texture sampled at the corner's uv; textures decoded by the platform codec in `ModelLoader`).
+`ModelPose` applies the orientation fix (quarter turns), pivot (base / centre on the surface) and lift in centimetres.
+The preview renderer draws imported meshes with `drawVertices` (lit per corner, painter's order) under five lighting
+presets with a movable key light. In AR, `RenderMesh.colors` feeds a per-vertex colour attribute (ARCore shader) or a
+SceneKit colour source. `model_asset` keeps each file once; ghosts reference it by `Model3D.modelId`; deletion is refused
+while any ghost (trash included, or any password-protected 3D ghost whose model cannot be read) uses it.
+
+**Schema v7** (`6.sqm`): `media_asset.owner_ref`, tables `ghost_trail`, `trail_stop`, `trail_run`, `trail_checkin`,
+`custom_brush`, `model_asset`.

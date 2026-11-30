@@ -1,0 +1,146 @@
+-- Schema v7 (Phase 8). Ghost trails and personal treasure hunts: ordered stops, and every time the user plays one.
+-- Geographic only, like places: a stop's position is GPS data, never an AR anchor.
+CREATE TABLE ghost_trail (
+    id TEXT NOT NULL PRIMARY KEY,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    cover_json TEXT NOT NULL DEFAULT '{}',
+    settings_json TEXT NOT NULL DEFAULT '{}',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+-- A stop targets a ghost (object_id), a saved place (place_id) or a point. latitude/longitude keep the position
+-- it had when it was saved, so a stop still works when its ghost loses its location or is deleted.
+CREATE TABLE trail_stop (
+    id TEXT NOT NULL PRIMARY KEY,
+    trail_id TEXT NOT NULL REFERENCES ghost_trail(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    object_id TEXT REFERENCES ghost_object(id) ON DELETE SET NULL,
+    place_id TEXT REFERENCES saved_location(id) ON DELETE SET NULL,
+    latitude REAL,
+    longitude REAL,
+    radius_m REAL NOT NULL,
+    stop_json TEXT NOT NULL DEFAULT '{}'
+);
+
+CREATE INDEX trail_stop_trail ON trail_stop(trail_id, position);
+
+CREATE TABLE trail_run (
+    id TEXT NOT NULL PRIMARY KEY,
+    trail_id TEXT NOT NULL REFERENCES ghost_trail(id) ON DELETE CASCADE,
+    started_at INTEGER NOT NULL,
+    finished_at INTEGER,
+    abandoned_at INTEGER,
+    hints_used INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX trail_run_trail ON trail_run(trail_id, started_at);
+
+-- One row per stop reached in a run: arrived_at when the location unlocked it, completed_at when it was found
+-- (after its challenge, if any).
+CREATE TABLE trail_checkin (
+    run_id TEXT NOT NULL REFERENCES trail_run(id) ON DELETE CASCADE,
+    stop_id TEXT NOT NULL REFERENCES trail_stop(id) ON DELETE CASCADE,
+    arrived_at INTEGER,
+    completed_at INTEGER,
+    method TEXT NOT NULL DEFAULT '',
+    distance_m REAL,
+    hints_used INTEGER NOT NULL DEFAULT 0,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (run_id, stop_id)
+);
+
+selectTrails:
+SELECT * FROM ghost_trail ORDER BY updated_at DESC;
+
+selectTrail:
+SELECT * FROM ghost_trail WHERE id = ?;
+
+insertTrail:
+INSERT INTO ghost_trail(id, kind, title, description, cover_json, settings_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+updateTrail:
+UPDATE ghost_trail SET kind = :kind, title = :title, description = :description, cover_json = :coverJson,
+    settings_json = :settingsJson, updated_at = :updatedAt WHERE id = :id;
+
+touchTrail:
+UPDATE ghost_trail SET updated_at = :updatedAt WHERE id = :id;
+
+deleteTrail:
+DELETE FROM ghost_trail WHERE id = ?;
+
+countTrails:
+SELECT COUNT(*) FROM ghost_trail;
+
+selectAllStops:
+SELECT * FROM trail_stop ORDER BY trail_id, position;
+
+selectStops:
+SELECT * FROM trail_stop WHERE trail_id = ? ORDER BY position;
+
+selectStop:
+SELECT * FROM trail_stop WHERE id = ?;
+
+insertStop:
+INSERT INTO trail_stop(id, trail_id, position, title, object_id, place_id, latitude, longitude, radius_m, stop_json)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateStop:
+UPDATE trail_stop SET title = :title, object_id = :objectId, place_id = :placeId, latitude = :latitude, longitude = :longitude,
+    radius_m = :radiusM, stop_json = :stopJson WHERE id = :id;
+
+setStopPosition:
+UPDATE trail_stop SET position = :position WHERE id = :id;
+
+deleteStop:
+DELETE FROM trail_stop WHERE id = ?;
+
+selectStopsForObject:
+SELECT * FROM trail_stop WHERE object_id = ?;
+
+selectAllRuns:
+SELECT * FROM trail_run ORDER BY started_at DESC;
+
+selectRuns:
+SELECT * FROM trail_run WHERE trail_id = ? ORDER BY started_at DESC;
+
+selectRun:
+SELECT * FROM trail_run WHERE id = ?;
+
+insertRun:
+INSERT INTO trail_run(id, trail_id, started_at, finished_at, abandoned_at, hints_used) VALUES (?, ?, ?, NULL, NULL, 0);
+
+finishRun:
+UPDATE trail_run SET finished_at = :finishedAt WHERE id = :id AND finished_at IS NULL;
+
+abandonRun:
+UPDATE trail_run SET abandoned_at = :abandonedAt WHERE id = :id AND finished_at IS NULL AND abandoned_at IS NULL;
+
+addRunHint:
+UPDATE trail_run SET hints_used = hints_used + 1 WHERE id = :id;
+
+deleteRun:
+DELETE FROM trail_run WHERE id = ?;
+
+selectAllCheckins:
+SELECT * FROM trail_checkin;
+
+selectCheckins:
+SELECT * FROM trail_checkin WHERE run_id = ?;
+
+selectCheckin:
+SELECT * FROM trail_checkin WHERE run_id = ? AND stop_id = ?;
+
+insertCheckin:
+INSERT INTO trail_checkin(run_id, stop_id, arrived_at, completed_at, method, distance_m, hints_used, attempts)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+updateCheckin:
+UPDATE trail_checkin SET arrived_at = :arrivedAt, completed_at = :completedAt, method = :method, distance_m = :distanceM,
+    hints_used = :hintsUsed, attempts = :attempts WHERE run_id = :runId AND stop_id = :stopId;
+
+countRuns:
+SELECT COUNT(*) FROM trail_run;

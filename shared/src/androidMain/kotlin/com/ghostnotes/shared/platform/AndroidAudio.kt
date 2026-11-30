@@ -26,6 +26,8 @@ import kotlin.math.sqrt
 
 /**
  * Voice recording with [MediaRecorder]: AAC in an MPEG-4 container (.m4a), mono, 44.1 kHz, 128 kbps.
+ * Phase 8 ambient mode: the unprocessed microphone where the device supports it (otherwise the camcorder source,
+ * tuned for surroundings rather than a voice), stereo, 48 kHz, 192 kbps, up to 30 minutes.
  * Levels are sampled every 50 ms from `maxAmplitude` for the live meter and the saved waveform.
  */
 class AndroidAudioRecorder(private val context: Context) : AudioRecorder {
@@ -41,20 +43,35 @@ class AndroidAudioRecorder(private val context: Context) : AudioRecorder {
     private val levels = ArrayList<Float>()
     private var accumulatedMs = 0L
     private var segmentStartedAt = 0L
+    private var maxMs = com.ghostnotes.shared.domain.model.Audio.MAX_RECORDING_MS
 
-    override suspend fun start(): AppResult<Unit> = appCatching(mapError = { AppError.Storage("Could not start recording", it) }) {
+    /** Whether the device offers a microphone path without voice processing (Android 7+ declares it). */
+    private fun supportsUnprocessed(): Boolean = runCatching {
+        (context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager)
+            .getProperty(android.media.AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED) == "true"
+    }.getOrDefault(false)
+
+    override suspend fun start(mode: RecordingMode): AppResult<Unit> = appCatching(mapError = { AppError.Storage("Could not start recording", it) }) {
         discard()
         val dir = File(context.cacheDir, "recordings").apply { mkdirs() }
         val out = File(dir, "rec-${System.currentTimeMillis()}.m4a")
         val r = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(context) else @Suppress("DEPRECATION") MediaRecorder()
+        val ambient = mode == RecordingMode.AMBIENT
+        maxMs = if (ambient) com.ghostnotes.shared.domain.model.Audio.MAX_AMBIENT_MS else com.ghostnotes.shared.domain.model.Audio.MAX_RECORDING_MS
         try {
-            r.setAudioSource(MediaRecorder.AudioSource.MIC)
+            r.setAudioSource(
+                when {
+                    !ambient -> MediaRecorder.AudioSource.MIC
+                    supportsUnprocessed() -> MediaRecorder.AudioSource.UNPROCESSED
+                    else -> MediaRecorder.AudioSource.CAMCORDER
+                },
+            )
             r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
             r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            r.setAudioChannels(1)
-            r.setAudioSamplingRate(44_100)
-            r.setAudioEncodingBitRate(128_000)
-            r.setMaxDuration(com.ghostnotes.shared.domain.model.Audio.MAX_RECORDING_MS.toInt())
+            r.setAudioChannels(if (ambient) 2 else 1)
+            r.setAudioSamplingRate(if (ambient) 48_000 else 44_100)
+            r.setAudioEncodingBitRate(if (ambient) 192_000 else 128_000)
+            r.setMaxDuration(maxMs.toInt())
             r.setOutputFile(out.absolutePath)
             r.prepare()
             r.start()
@@ -84,7 +101,7 @@ class AndroidAudioRecorder(private val context: Context) : AudioRecorder {
                 levels += level
                 val elapsed = accumulatedMs + (SystemClock.elapsedRealtime() - segmentStartedAt)
                 _state.update { it.copy(elapsedMs = elapsed, level = level) }
-                if (elapsed >= com.ghostnotes.shared.domain.model.Audio.MAX_RECORDING_MS) { pause(); break }
+                if (elapsed >= maxMs) { pause(); break }
                 delay(50)
             }
         }
@@ -155,6 +172,8 @@ class AndroidAudioPlayer : AudioPlayer {
     private var ticker: Job? = null
     private var windowStart = 0L
     private var windowEnd = Long.MAX_VALUE
+    private var speed = 1f
+    private var volume = 1f
 
     override suspend fun load(path: String): AppResult<Long> = appCatching(mapError = { AppError.Storage("This recording could not be opened", it) }) {
         release()
@@ -190,6 +209,9 @@ class AndroidAudioPlayer : AudioPlayer {
         val p = player ?: return
         val pos = p.currentPosition.toLong()
         if (pos < windowStart || pos >= windowEnd - 20) p.seekTo(windowStart.toInt())
+        runCatching { p.setVolume(volume, volume) }
+        // Setting playback parameters starts playback on some Android versions, so the speed is applied here.
+        runCatching { p.playbackParams = p.playbackParams.setSpeed(speed) }
         p.start()
         _state.update { it.copy(status = PlayerStatus.PLAYING) }
         ticker?.cancel()
@@ -222,6 +244,17 @@ class AndroidAudioPlayer : AudioPlayer {
         val target = positionMs.coerceIn(windowStart, windowEnd)
         runCatching { p.seekTo(target.toInt()) }
         _state.update { it.copy(positionMs = target) }
+    }
+
+    override fun setSpeed(speed: Float) {
+        this.speed = speed.coerceIn(0.5f, 2f)
+        val p = player ?: return
+        if (_state.value.status == PlayerStatus.PLAYING) runCatching { p.playbackParams = p.playbackParams.setSpeed(this.speed) }
+    }
+
+    override fun setVolume(volume: Float) {
+        this.volume = volume.coerceIn(0f, 1f)
+        runCatching { player?.setVolume(this.volume, this.volume) }
     }
 
     override fun release() {

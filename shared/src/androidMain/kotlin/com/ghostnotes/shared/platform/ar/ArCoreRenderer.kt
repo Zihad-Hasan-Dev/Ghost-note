@@ -96,6 +96,7 @@ internal class ArCoreRenderer(private val engine: ArCoreEngine, private val acti
 
     private val textures = HashMap<String, Int>()
     private val meshes = HashMap<String, Pair<Int, Int>>() // key → (vbo, vertexCount)
+    private val colorBuffers = HashMap<String, Int>() // Phase 8: key → per-corner colour vbo
 
     private val proj = FloatArray(16)
     private val view = FloatArray(16)
@@ -122,6 +123,7 @@ internal class ArCoreRenderer(private val engine: ArCoreEngine, private val acti
         GLES30.glClearColor(0f, 0f, 0f, 1f)
         textures.clear()
         meshes.clear()
+        colorBuffers.clear()
         boundSession = null
         val ids = IntArray(1)
         GLES30.glGenTextures(1, ids, 0)
@@ -540,6 +542,18 @@ internal class ArCoreRenderer(private val engine: ArCoreEngine, private val acti
         GLES30.glUniform1f(solidProgram.u("u_Emissive"), emissive)
         GLES30.glUniform1f(solidProgram.u("u_Alpha"), alpha)
         GLES30.glUniform1f(solidProgram.u("u_Highlight"), highlight)
+        // Phase 8: imported models carry their own colours per corner; built-in shapes use u_Color.
+        val aColor = solidProgram.a("a_Color")
+        val colorVbo = colorVbo(mesh)
+        GLES30.glUniform1f(solidProgram.u("u_UseVertexColor"), if (colorVbo != null) 1f else 0f)
+        if (colorVbo != null) {
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, colorVbo)
+            GLES30.glVertexAttribPointer(aColor, 3, GLES30.GL_FLOAT, false, 12, 0)
+            GLES30.glEnableVertexAttribArray(aColor)
+        } else {
+            GLES30.glDisableVertexAttribArray(aColor)
+            GLES30.glVertexAttrib3f(aColor, 1f, 1f, 1f)
+        }
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
         val aPos = solidProgram.a("a_Position"); val aNormal = solidProgram.a("a_Normal")
         GLES30.glVertexAttribPointer(aPos, 3, GLES30.GL_FLOAT, false, 24, 0)
@@ -547,6 +561,7 @@ internal class ArCoreRenderer(private val engine: ArCoreEngine, private val acti
         GLES30.glEnableVertexAttribArray(aPos); GLES30.glEnableVertexAttribArray(aNormal)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, count)
         GLES30.glDisableVertexAttribArray(aPos); GLES30.glDisableVertexAttribArray(aNormal)
+        if (colorVbo != null) GLES30.glDisableVertexAttribArray(aColor)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
     }
 
@@ -603,6 +618,19 @@ internal class ArCoreRenderer(private val engine: ArCoreEngine, private val acti
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
         return ids[0]
+    }
+
+    /** The per-corner colour buffer of an imported model, or null for a single-colour mesh. */
+    private fun colorVbo(mesh: RenderMesh): Int? {
+        val colors = mesh.colors ?: return null
+        return colorBuffers.getOrPut(mesh.key) {
+            val ids = IntArray(1)
+            GLES30.glGenBuffers(1, ids, 0)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, ids[0])
+            GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, colors.size * 4, floatBuffer(colors), GLES30.GL_STATIC_DRAW)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+            ids[0]
+        }
     }
 
     private fun meshVbo(mesh: RenderMesh): Pair<Int, Int> = meshes.getOrPut(mesh.key) {
@@ -822,12 +850,15 @@ uniform mat4 u_ViewProj;
 uniform mat3 u_NormalMat;
 in vec3 a_Position;
 in vec3 a_Normal;
+in vec3 a_Color;
 out vec3 v_World;
 out vec3 v_Normal;
+out vec3 v_Color;
 void main() {
     vec4 w = u_Model * vec4(a_Position, 1.0);
     v_World = w.xyz;
     v_Normal = u_NormalMat * a_Normal;
+    v_Color = a_Color;
     gl_Position = u_ViewProj * w;
 }
 """
@@ -845,10 +876,13 @@ uniform float u_Spec;
 uniform float u_Emissive;
 uniform float u_Alpha;
 uniform float u_Highlight;
+uniform float u_UseVertexColor;
 in vec3 v_World;
 in vec3 v_Normal;
+in vec3 v_Color;
 out vec4 o_Color;
 void main() {
+    vec3 base = mix(u_Color, v_Color, u_UseVertexColor);
     vec3 n = normalize(v_Normal);
     vec3 v = normalize(u_CameraPos - v_World);
     if (dot(n, v) < 0.0) n = -n;
@@ -856,8 +890,8 @@ void main() {
     float diff = max(dot(n, l), 0.0);
     vec3 h = normalize(l + v);
     float spec = pow(max(dot(n, h), 0.0), u_Shininess) * u_Spec;
-    vec3 c = u_Color * (u_Ambient + u_LightColor * diff) + u_LightColor * spec;
-    c = mix(c, u_Color, u_Emissive);
+    vec3 c = base * (u_Ambient + u_LightColor * diff) + u_LightColor * spec;
+    c = mix(c, base, u_Emissive);
     float rim = pow(1.0 - max(dot(n, v), 0.0), 2.0) * u_Highlight;
     c += vec3(0.557, 0.722, 0.616) * rim * 2.0;
     o_Color = vec4(c * u_Alpha, u_Alpha);

@@ -98,8 +98,11 @@ internal fun validateContentType(type: GhostObjectType, content: GhostContent) {
     when (content) {
         is RichText -> if (content.text.length > RichText.MAX_LENGTH) throw AppException(AppError.Validation("The note is longer than ${RichText.MAX_LENGTH} characters"))
         is Photo -> if (content.caption.length > Photo.CAPTION_MAX_LENGTH) throw AppException(AppError.Validation("The caption is longer than ${Photo.CAPTION_MAX_LENGTH} characters"))
-        is Audio -> if (content.trimStartMs < 0 || content.trimEndMs > content.durationMs || content.trimEndMs - content.trimStartMs < Audio.MIN_TRIMMED_MS.coerceAtMost(content.durationMs)) {
-            throw AppException(AppError.Validation("The trim range is not valid for this recording"))
+        is Audio -> {
+            if (content.trimStartMs < 0 || content.trimEndMs > content.durationMs || content.trimEndMs - content.trimStartMs < Audio.MIN_TRIMMED_MS.coerceAtMost(content.durationMs)) {
+                throw AppException(AppError.Validation("The trim range is not valid for this recording"))
+            }
+            com.ghostnotes.shared.domain.creative.AudioPrograms.validate(content)?.let { throw AppException(AppError.Validation(it)) }
         }
         is Sticker -> if (content.label.length > Sticker.LABEL_MAX_LENGTH) throw AppException(AppError.Validation("The label is longer than ${Sticker.LABEL_MAX_LENGTH} characters"))
         else -> Unit

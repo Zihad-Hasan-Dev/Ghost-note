@@ -111,6 +111,16 @@ val sharedModule: Module = module {
     single { com.ghostnotes.shared.domain.special.CollectionLockService(get(), get(), get()) }
     single { com.ghostnotes.shared.domain.special.ReminderScheduler(get(), get(), get(), get(), get(), get<ApplicationScope>().scope, get()) }
     single { com.ghostnotes.shared.platform.OpenRequestBus() }
+    // Phase 8: trails, treasure hunts, custom brushes, the 3D model library.
+    single<com.ghostnotes.shared.domain.trails.TrailRepository> { com.ghostnotes.shared.data.repository.SqlTrailRepository(get(), get(), get(), get(), get(), get()) }
+    single {
+        com.ghostnotes.shared.domain.trails.TrailPlayService(get(), get(), get(), get()).also { play ->
+            // Trails see the same live fixes as visits: only while a location screen is open.
+            get<VisitTracker>().addFixListener(play::onFix)
+        }
+    }
+    single<com.ghostnotes.shared.domain.model3d.ModelAssetRepository> { com.ghostnotes.shared.data.repository.SqlModelAssetRepository(get(), get(), get(), get(), get(), get()) }
+    single<com.ghostnotes.shared.data.repository.CustomBrushRepository> { com.ghostnotes.shared.data.repository.SqlCustomBrushRepository(get(), get(), get(), get()) }
     single<MapTileStore> { SqlMapTileStore(get(), MediaFileStore(Path(get<AppDirectories>().root, "maps")), get(), get()) }
     single<PlaceNameIndex> { SqlPlaceNameIndex(get(), get()) }
     single { MapTileService(get(), get(), get(), get(), get(), get(), get<ApplicationScope>().scope, get()) }
@@ -124,7 +134,11 @@ val sharedModule: Module = module {
                 get<MapTileStore>().trim(MapTileService.CACHE_LIMIT_BYTES)
             },
             // Local notifications follow the user's capsules and memories from now on.
-            onReady = { get<com.ghostnotes.shared.domain.special.ReminderScheduler>().start() },
+            onReady = {
+                get<com.ghostnotes.shared.domain.special.ReminderScheduler>().start()
+                // Created now so it hears the first location fix.
+                get<com.ghostnotes.shared.domain.trails.TrailPlayService>()
+            },
         )
     }
 }

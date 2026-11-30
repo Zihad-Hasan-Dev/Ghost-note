@@ -108,8 +108,11 @@ class ArSnapshot(
 /** An RGBA texture for a card, as ARGB ints (row-major, top row first). */
 class ArTexture(val key: String, val width: Int, val height: Int, val argb: IntArray)
 
-/** A triangle mesh ready for the GPU: per corner `x y z nx ny nz`, no index buffer. */
-class RenderMesh(val key: String, val interleaved: FloatArray) {
+/**
+ * A triangle mesh ready for the GPU: per corner `x y z nx ny nz`, no index buffer. Phase 8: [colors] (`r g b` per
+ * corner) is set for imported models, whose colours come from their materials and textures.
+ */
+class RenderMesh(val key: String, val interleaved: FloatArray, val colors: FloatArray? = null) {
     val vertexCount: Int get() = interleaved.size / 6
 }
 

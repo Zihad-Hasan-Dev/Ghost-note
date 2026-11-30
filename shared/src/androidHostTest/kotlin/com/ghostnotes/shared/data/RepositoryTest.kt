@@ -81,6 +81,7 @@ class RepositoryTest {
                 "ghost_object" to 0L, "placement" to 0L, "media_asset" to 0L, "app_setting" to 0L, "style_preset" to 0L,
                 "saved_location" to 0L, "location_group" to 0L, "location_visit" to 0L, "ghost_collection" to 0L, "ghost_folder" to 0L, "ghost_label" to 0L, "tags in use" to 0L,
                 "map_tile" to 0L, "offline_region" to 0L, "map_place_name" to 0L, "ghost_moment" to 0L,
+                "ghost_trail" to 0L, "trail_run" to 0L, "custom_brush" to 0L, "model_asset" to 0L,
             ),
             info.tableCounts(),
         )

@@ -192,6 +192,9 @@ private fun GhostNavHost(nav: NavHostController, modifier: Modifier) {
         onLabels = { nav.navigate(LabelsRoute) },
         onDuplicates = { nav.navigate(DuplicatesRoute) },
         onMemories = { nav.navigate(MemoriesRoute) },
+        onSounds = { nav.navigate(SoundsRoute) },
+        onTrails = { nav.navigate(TrailsRoute) },
+        onModels = { nav.navigate(ModelLibraryRoute) },
     )
     val showOnMap: (MapFocus) -> Unit = { focus ->
         focusBus.request(focus)
@@ -224,6 +227,7 @@ private fun GhostNavHost(nav: NavHostController, modifier: Modifier) {
                 onOpenAr = { nav.navigate(ArRoute()) },
                 onFindInAr = { id -> nav.navigate(ArRoute(focusObjectId = id.value)) },
                 onMemories = { nav.navigate(MemoriesRoute) },
+                onTrails = { nav.navigate(TrailsRoute) },
             )
         }
         composable<MapRoute> {
@@ -298,7 +302,56 @@ private fun GhostNavHost(nav: NavHostController, modifier: Modifier) {
         composable<OfflineMapsRoute> {
             OfflineMapsScreen(onBack = { nav.popBackStack() }, onShowArea = { r -> showOnMap(MapFocus.Area(r.bounds)) })
         }
-        composable<CreateRoute> { CreateScreen(onOpenStudio = { type -> nav.navigate(StudioRoute(type.storageKey)) }, onTimeCapsule = { nav.navigate(StudioRoute(GhostObjectType.TEXT.storageKey, capsule = true)) }) }
+        composable<CreateRoute> {
+            CreateScreen(
+                onOpenStudio = { type -> nav.navigate(StudioRoute(type.storageKey)) },
+                onTimeCapsule = { nav.navigate(StudioRoute(GhostObjectType.TEXT.storageKey, capsule = true)) },
+                onNewTrail = { kind -> nav.navigate(TrailEditorRoute(kind = kind.key)) },
+                onTrails = { nav.navigate(TrailsRoute) },
+                onModels = { nav.navigate(ModelLibraryRoute) },
+            )
+        }
+        // Phase 8: trails and treasure hunts.
+        composable<ModelLibraryRoute> {
+            com.ghostnotes.ui.feature.models.ModelLibraryScreen(
+                onBack = { nav.popBackStack() },
+                onNewObject = { id -> nav.navigate(StudioRoute(GhostObjectType.MODEL_3D.storageKey, modelId = id)) },
+            )
+        }
+        composable<SoundsRoute> { com.ghostnotes.ui.feature.sounds.SoundsScreen(onBack = { nav.popBackStack() }, onOpenObject = openObject) }
+        composable<TrailsRoute> {
+            com.ghostnotes.ui.feature.trails.TrailsScreen(
+                onBack = { nav.popBackStack() },
+                onNew = { kind -> nav.navigate(TrailEditorRoute(kind = kind.key)) },
+                onOpen = { id -> nav.navigate(TrailEditorRoute(trailId = id)) },
+                onPlay = { id -> nav.navigate(TrailPlayRoute(id)) },
+            )
+        }
+        composable<TrailEditorRoute> { entry ->
+            val r = entry.toRoute<TrailEditorRoute>()
+            com.ghostnotes.ui.feature.trails.TrailEditorScreen(
+                trailId = r.trailId, kind = r.kind,
+                onBack = { nav.popBackStack() },
+                onEditStop = { tid, sid -> nav.navigate(StopEditorRoute(tid, sid)) },
+                onPlay = { id -> nav.navigate(TrailPlayRoute(id)) },
+                onOpenTrail = { id -> nav.navigate(TrailEditorRoute(trailId = id)) { popUpTo<TrailEditorRoute> { inclusive = true } } },
+            )
+        }
+        composable<StopEditorRoute> { entry ->
+            val r = entry.toRoute<StopEditorRoute>()
+            com.ghostnotes.ui.feature.trails.StopEditorScreen(r.trailId, r.stopId, onDone = { nav.popBackStack() })
+        }
+        composable<TrailPlayRoute> { entry ->
+            val id = entry.toRoute<TrailPlayRoute>().trailId
+            com.ghostnotes.ui.feature.trails.TrailPlayScreen(
+                trailId = id,
+                onBack = { nav.popBackStack() },
+                onEdit = { tid -> nav.navigate(TrailEditorRoute(trailId = tid)) },
+                onOpenObject = openObject,
+                onFindInAr = { gid -> nav.navigate(ArRoute(focusObjectId = gid.value)) },
+                onGuide = { c, label -> guide(GuideTarget(coordinate = c, label = label)) },
+            )
+        }
         composable<LibraryRoute> { LibraryScreen(nav = libraryNav) }
         composable<SettingsRoute> {
             SettingsScreen(
@@ -317,6 +370,8 @@ private fun GhostNavHost(nav: NavHostController, modifier: Modifier) {
             StudioHost(
                 type = GhostObjectType.fromStorageKey(route.type),
                 objectId = route.objectId,
+                modelId = route.modelId,
+                onOpenModelLibrary = { nav.navigate(ModelLibraryRoute) },
                 onClose = { nav.popBackStack() },
                 onSaved = { id ->
                     if (route.objectId.isNotBlank()) nav.popBackStack()

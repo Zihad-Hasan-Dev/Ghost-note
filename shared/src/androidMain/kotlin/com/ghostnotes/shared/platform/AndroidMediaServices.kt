@@ -39,12 +39,13 @@ import kotlin.math.max
  * The camera uses the device's camera app (ACTION_IMAGE_CAPTURE) writing into a private cache file
  * shared through a FileProvider. The photo picker needs no storage permission.
  */
-class AndroidMediaServices(private val context: Context) : MediaPicker, FileExporter {
+class AndroidMediaServices(private val context: Context) : MediaPicker, FileExporter, FilePicker {
     private val log = Logger.withTag("MediaServices")
     private val mutex = Mutex()
     private var takePicture: ActivityResultLauncher<Uri>? = null
     private var pickMedia: ActivityResultLauncher<PickVisualMediaRequest>? = null
     private var createDocument: ActivityResultLauncher<Pair<String, String>>? = null
+    private var openDocument: ActivityResultLauncher<Array<String>>? = null
     private var pendingBool: CompletableDeferred<Boolean>? = null
     private var pendingUri: CompletableDeferred<Uri?>? = null
 
@@ -58,12 +59,15 @@ class AndroidMediaServices(private val context: Context) : MediaPicker, FileExpo
         createDocument = activity.registerForActivityResult(CreateDocumentWithType()) { uri ->
             pendingUri?.complete(uri); pendingUri = null
         }
+        openDocument = activity.registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            pendingUri?.complete(uri); pendingUri = null
+        }
         activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onDestroy(owner: LifecycleOwner) {
                 // The activity is going away (e.g. rotation). Unblock any waiting caller.
                 pendingBool?.complete(false); pendingBool = null
                 pendingUri?.complete(null); pendingUri = null
-                takePicture = null; pickMedia = null; createDocument = null
+                takePicture = null; pickMedia = null; createDocument = null; openDocument = null
             }
         })
     }
@@ -123,6 +127,42 @@ class AndroidMediaServices(private val context: Context) : MediaPicker, FileExpo
             }
             log.i { "Exported $suggestedName (${bytes.size} bytes)" }
             true
+        }
+    }
+
+    override suspend fun pickFile(mimeTypes: List<String>, maxBytes: Long): AppResult<PickedFile?> = mutex.withLock {
+        appCatching(mapError = { AppError.Storage("Could not open the file", it) }) {
+            val launcher = openDocument ?: throw AppException(AppError.Unsupported("The file picker is not available right now"))
+            val deferred = CompletableDeferred<Uri?>()
+            pendingUri = deferred
+            launcher.launch(mimeTypes.ifEmpty { listOf("*/*") }.toTypedArray())
+            val uri = deferred.await() ?: return@appCatching null
+            withContext(Dispatchers.IO) {
+                var name = "file"
+                var size = -1L
+                context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        c.getString(0)?.let { name = it }
+                        if (!c.isNull(1)) size = c.getLong(1)
+                    }
+                }
+                if (size > maxBytes) throw AppException(AppError.Validation("The file is larger than ${maxBytes / (1024 * 1024)} MB"))
+                val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+                    val out = ByteArrayOutputStream()
+                    val buf = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > maxBytes) throw AppException(AppError.Validation("The file is larger than ${maxBytes / (1024 * 1024)} MB"))
+                        out.write(buf, 0, n)
+                    }
+                    out.toByteArray()
+                } ?: throw AppException(AppError.Storage("The selected file could not be read"))
+                log.i { "Picked $name (${bytes.size} bytes)" }
+                PickedFile(name, bytes)
+            }
         }
     }
 

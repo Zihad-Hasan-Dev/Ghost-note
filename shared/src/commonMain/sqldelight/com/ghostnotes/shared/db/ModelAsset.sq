@@ -1,0 +1,30 @@
+-- Schema v7 (Phase 8). The local 3D model library: imported glTF/GLB/OBJ files, each stored once
+-- (media_asset with owner_ref "model:<id>") and used by any number of 3D ghosts.
+CREATE TABLE model_asset (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    format TEXT NOT NULL,
+    file_asset_id TEXT NOT NULL,
+    original_name TEXT NOT NULL DEFAULT '',
+    info_json TEXT NOT NULL DEFAULT '{}',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+selectModels:
+SELECT * FROM model_asset ORDER BY updated_at DESC;
+
+selectModel:
+SELECT * FROM model_asset WHERE id = ?;
+
+insertModel:
+INSERT INTO model_asset(id, name, format, file_asset_id, original_name, info_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+renameModel:
+UPDATE model_asset SET name = :name, updated_at = :updatedAt WHERE id = :id;
+
+deleteModel:
+DELETE FROM model_asset WHERE id = ?;
+
+countModels:
+SELECT COUNT(*) FROM model_asset;

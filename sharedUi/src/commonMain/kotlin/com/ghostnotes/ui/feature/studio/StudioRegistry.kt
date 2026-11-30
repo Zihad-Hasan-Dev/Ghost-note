@@ -17,11 +17,11 @@ object StudioRegistry {
     val entries: List<StudioEntry> = listOf(
         StudioEntry(GhostObjectType.TEXT, "Text note", "Rich text with fonts, colours, themes, size, transparency, shadows and corners"),
         StudioEntry(GhostObjectType.HANDWRITING, "Handwriting", "Write with your finger: pens, sizes, colours, paper, eraser, undo"),
-        StudioEntry(GhostObjectType.DRAWING, "Drawing", "Brushes, layers, shapes, fill, image import, canvas size and PNG export"),
+        StudioEntry(GhostObjectType.DRAWING, "Drawing", "Brushes and your own brushes, layers with blend modes, selections, image editing, effects, PNG/JPEG/WebP/SVG export"),
         StudioEntry(GhostObjectType.PHOTO, "Photo", "Capture or import, then crop, rotate, adjust, frame, caption and position"),
-        StudioEntry(GhostObjectType.AUDIO, "Audio", "Record with pause and resume, see the waveform, play back and trim"),
+        StudioEntry(GhostObjectType.AUDIO, "Audio", "Voice or ambient recordings; split, cut, trim, fade, markers, speed and looping"),
         StudioEntry(GhostObjectType.STICKER, "Sticker & decor", "Symbols, nature, wayfinding marks, decorative elements and emoji"),
-        StudioEntry(GhostObjectType.MODEL_3D, "3D object", "Built-in 3D shapes with colour, material, proportions and size"),
+        StudioEntry(GhostObjectType.MODEL_3D, "3D object", "Built-in shapes or your own glTF/OBJ models: materials, lighting preview, positioning"),
     )
 
     fun canEdit(type: GhostObjectType): Boolean = entries.any { it.type == type }
@@ -29,7 +29,7 @@ object StudioRegistry {
 
 /** Opens the studio for [type], editing [objectId] or creating a new object when it is empty. */
 @Composable
-fun StudioHost(type: GhostObjectType, objectId: String, onClose: () -> Unit, onSaved: (GhostId) -> Unit) {
+fun StudioHost(type: GhostObjectType, objectId: String, onClose: () -> Unit, onSaved: (GhostId) -> Unit, modelId: String = "", onOpenModelLibrary: () -> Unit = {}) {
     when (type) {
         GhostObjectType.TEXT -> TextStudioScreen(objectId, onClose, onSaved)
         GhostObjectType.HANDWRITING -> CanvasStudioScreen(objectId, handwriting = true, onClose = onClose, onSaved = onSaved)
@@ -37,7 +37,7 @@ fun StudioHost(type: GhostObjectType, objectId: String, onClose: () -> Unit, onS
         GhostObjectType.PHOTO -> PhotoStudioScreen(objectId, onClose, onSaved)
         GhostObjectType.AUDIO -> AudioStudioScreen(objectId, onClose, onSaved)
         GhostObjectType.STICKER -> StickerStudioScreen(objectId, onClose, onSaved)
-        GhostObjectType.MODEL_3D -> ModelStudioScreen(objectId, onClose, onSaved)
+        GhostObjectType.MODEL_3D -> ModelStudioScreen(objectId, onClose, onSaved, initialModelId = modelId, onOpenLibrary = onOpenModelLibrary)
         GhostObjectType.UNKNOWN -> onClose()
     }
 }

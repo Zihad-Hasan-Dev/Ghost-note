@@ -1,0 +1,75 @@
+-- Schema v6 -> v7 (Phase 8, Ghost trails and advanced creative tools).
+-- One new column with no default value change and new tables only; no existing row is rewritten.
+-- Same definitions as MediaAsset.sq, Trails.sq, CustomBrush.sq and ModelAsset.sq.
+
+ALTER TABLE media_asset ADD COLUMN owner_ref TEXT;
+
+CREATE INDEX media_asset_owner ON media_asset(owner_ref);
+
+CREATE TABLE ghost_trail (
+    id TEXT NOT NULL PRIMARY KEY,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    cover_json TEXT NOT NULL DEFAULT '{}',
+    settings_json TEXT NOT NULL DEFAULT '{}',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE trail_stop (
+    id TEXT NOT NULL PRIMARY KEY,
+    trail_id TEXT NOT NULL REFERENCES ghost_trail(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    object_id TEXT REFERENCES ghost_object(id) ON DELETE SET NULL,
+    place_id TEXT REFERENCES saved_location(id) ON DELETE SET NULL,
+    latitude REAL,
+    longitude REAL,
+    radius_m REAL NOT NULL,
+    stop_json TEXT NOT NULL DEFAULT '{}'
+);
+
+CREATE INDEX trail_stop_trail ON trail_stop(trail_id, position);
+
+CREATE TABLE trail_run (
+    id TEXT NOT NULL PRIMARY KEY,
+    trail_id TEXT NOT NULL REFERENCES ghost_trail(id) ON DELETE CASCADE,
+    started_at INTEGER NOT NULL,
+    finished_at INTEGER,
+    abandoned_at INTEGER,
+    hints_used INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX trail_run_trail ON trail_run(trail_id, started_at);
+
+CREATE TABLE trail_checkin (
+    run_id TEXT NOT NULL REFERENCES trail_run(id) ON DELETE CASCADE,
+    stop_id TEXT NOT NULL REFERENCES trail_stop(id) ON DELETE CASCADE,
+    arrived_at INTEGER,
+    completed_at INTEGER,
+    method TEXT NOT NULL DEFAULT '',
+    distance_m REAL,
+    hints_used INTEGER NOT NULL DEFAULT 0,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (run_id, stop_id)
+);
+
+CREATE TABLE custom_brush (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    brush_json TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE model_asset (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    format TEXT NOT NULL,
+    file_asset_id TEXT NOT NULL,
+    original_name TEXT NOT NULL DEFAULT '',
+    info_json TEXT NOT NULL DEFAULT '{}',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);

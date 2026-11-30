@@ -38,7 +38,7 @@ val androidPlatformModule = module {
     single { AndroidPermissionController(androidContext()) } bind PermissionController::class
     single<SecureStore> { AndroidSecureStore(androidContext()) }
     single<SpatialCapabilityChecker> { ArCoreCapabilityChecker(androidContext()) }
-    single { AndroidMediaServices(androidContext()) } binds arrayOf(MediaPicker::class, FileExporter::class)
+    single { AndroidMediaServices(androidContext()) } binds arrayOf(MediaPicker::class, FileExporter::class, com.ghostnotes.shared.platform.FilePicker::class)
     single<AudioRecorder> { AndroidAudioRecorder(androidContext()) }
     single { AudioPlayerFactory { AndroidAudioPlayer() } }
     single { ArCoreEngine(androidContext(), get()) } bind ArEngine::class

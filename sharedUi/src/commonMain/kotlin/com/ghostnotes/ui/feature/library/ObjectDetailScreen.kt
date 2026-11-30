@@ -140,6 +140,8 @@ class ObjectDetailViewModel(
     private val special: com.ghostnotes.shared.domain.special.SpecialRepository,
     private val protection: com.ghostnotes.shared.domain.special.ProtectionService,
     moments: com.ghostnotes.shared.domain.special.MomentRepository,
+    /** Phase 8: imported 3D models are exported as their original file. */
+    private val models: com.ghostnotes.shared.domain.model3d.ModelAssetRepository? = null,
 ) : ViewModel(), OrganizeActions {
     private val organizer = Organizer(collections, folders, tags, labels)
 
@@ -201,7 +203,10 @@ class ObjectDetailViewModel(
         report(special.setVisibility(id, s.obj.special.visibility.copy(manualOn = on)), if (on) "Switched on: shown on the Map and in AR" else "Switched off: hidden from the Map and AR")
     }
 
-    private val player = playerFactory.create()
+    /** Phase 8: plays the edited timeline (every clip, cuts, fades, speed, loop). */
+    private val player = com.ghostnotes.shared.platform.ProgramPlayer(playerFactory, viewModelScope) { assetId ->
+        runCatching { media.absolutePath(media.get(assetId).getOrThrow()) }.getOrNull()
+    }
     val playerState = player.state
     private var loadedAudio: String? = null
 
@@ -281,7 +286,36 @@ class ObjectDetailViewModel(
             is Handwriting -> c.renderAssetId to "png"
             is Drawing -> c.renderAssetId to "png"
             is Photo -> c.renderAssetId to "jpg"
-            is Audio -> c.audioAssetId to "m4a"
+            is com.ghostnotes.shared.domain.model.Model3D -> {
+                val modelId = c.modelId ?: return@launch
+                val repo = models ?: return@launch
+                val r = runCatching {
+                    val asset = repo.get(modelId).getOrThrow()
+                    val bytes = repo.bytes(modelId).getOrThrow()
+                    val name = s.obj.title.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().ifEmpty { "model" } + "." + asset.format.extensions.first()
+                    exporter.export(name, if (asset.format.key == "obj") "model/obj" else "model/gltf-binary", bytes).getOrThrow()
+                }
+                _message.value = r.fold({ if (it) "Exported" to false else null }, { (it.message ?: "Export failed") to true })
+                return@launch
+            }
+            is Audio -> {
+                // Phase 8: every recording of the ghost (its original files; edits are applied when played here).
+                val clips = c.allClips.distinctBy { it.assetId }
+                var saved = 0
+                for ((i, clip) in clips.withIndex()) {
+                    val r = runCatching {
+                        val asset = media.get(clip.assetId).getOrThrow()
+                        val bytes = media.read(asset).getOrThrow()
+                        val base = s.obj.title.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().ifEmpty { "ghost" }
+                        val suffix = if (clips.size > 1) " - " + clip.name.ifBlank { "clip ${i + 1}" }.replace(Regex("[^A-Za-z0-9 _-]"), "") else ""
+                        exporter.export("$base$suffix.m4a", asset.mimeType, bytes).getOrThrow()
+                    }
+                    r.exceptionOrNull()?.let { _message.value = (it.message ?: "Export failed") to true; return@launch }
+                    if (r.getOrNull() == true) saved++
+                }
+                _message.value = if (saved > 0) (if (clips.size > 1) "Exported $saved of ${clips.size} recordings" else "Exported") to false else null
+                return@launch
+            }
             else -> return@launch
         }
         val r = runCatching {
@@ -294,13 +328,21 @@ class ObjectDetailViewModel(
     }
 
     fun togglePlay(audio: Audio) = viewModelScope.launch {
-        if (loadedAudio != audio.audioAssetId) {
-            val path = runCatching { media.absolutePath(media.get(audio.audioAssetId).getOrThrow()) }.getOrNull()
-            if (path == null || player.load(path) !is AppResult.Ok) { _message.value = "This recording could not be played" to true; return@launch }
-            loadedAudio = audio.audioAssetId
+        val key = audio.hashCode().toString()
+        if (loadedAudio != key) {
+            if (player.load(audio, key) !is AppResult.Ok) { _message.value = "This recording could not be played" to true; return@launch }
+            loadedAudio = key
         }
-        player.setWindow(audio.trimStartMs, audio.trimEndMs)
-        if (player.state.value.status == PlayerStatus.PLAYING) player.pause() else player.play()
+        player.toggle()
+    }
+
+    fun seekAudio(fraction: Float, audio: Audio) = viewModelScope.launch {
+        val key = audio.hashCode().toString()
+        if (loadedAudio != key) {
+            if (player.load(audio, key) !is AppResult.Ok) return@launch
+            loadedAudio = key
+        }
+        player.seekTo((fraction.coerceIn(0f, 1f) * com.ghostnotes.shared.domain.creative.AudioPrograms.totalMs(audio)).toLong())
     }
 
     fun clearMessage() { _message.value = null }
@@ -495,7 +537,7 @@ private fun DetailBody(
         val scale = min(1f, (maxWidth.value - 8f) / widest)
         val audio = obj.content as? Audio
         val progress = if (audio != null && (play.status == PlayerStatus.PLAYING || play.status == PlayerStatus.PAUSED))
-            ((play.positionMs - audio.trimStartMs).toFloat() / audio.trimmedDurationMs.coerceAtLeast(1)).coerceIn(0f, 1f) else -1f
+            (play.positionMs.toFloat() / com.ghostnotes.shared.domain.creative.AudioPrograms.totalMs(audio).coerceAtLeast(1)).coerceIn(0f, 1f) else -1f
         val secretVeil = cover == com.ghostnotes.shared.domain.special.Concealment.SECRET || (raw.special.secret != null && holding)
         Box(
             if (secretVeil) Modifier.pointerInput(Unit) {
@@ -507,7 +549,13 @@ private fun DetailBody(
     if (!covered) (obj.content as? Audio)?.let { audio ->
         if (!trashed) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ActionButton(if (play.status == PlayerStatus.PLAYING) "Pause" else "Play", if (play.status == PlayerStatus.PLAYING) GhostIcons.Pause else GhostIcons.Play) { vm.togglePlay(audio) }
-            Text("${Waveform.formatDuration((play.positionMs - audio.trimStartMs).coerceAtLeast(0))} / ${Waveform.formatDuration(audio.trimmedDurationMs)}", style = GhostTheme.text.mono)
+            Text("${Waveform.formatDuration(play.positionMs.coerceAtLeast(0))} / ${Waveform.formatDuration(com.ghostnotes.shared.domain.creative.AudioPrograms.totalMs(audio))}", style = GhostTheme.text.mono)
+        }
+        if (!trashed && audio.markers.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            audio.markers.take(6).forEach { m ->
+                val total = com.ghostnotes.shared.domain.creative.AudioPrograms.totalMs(audio).coerceAtLeast(1)
+                GhostTextButton(m.label, { vm.seekAudio(m.atMs.toFloat() / total, audio) })
+            }
         }
     }
 
@@ -739,7 +787,7 @@ private fun ActionsRow(obj: GhostObject, onEdit: () -> Unit, onDuplicate: () -> 
         if (!covered && StudioRegistry.canEdit(obj.type) && obj.content !is GhostContent.Unsupported && obj.content !is GhostContent.Protected) ActionButton("Edit", GhostIcons.Edit, enabled = !busy, onClick = onEdit)
         if (!covered && !protected) ActionButton("Duplicate", GhostIcons.Copy, enabled = !busy, onClick = onDuplicate)
         ActionButton("Move", GhostIcons.Move, enabled = !busy, onClick = onMove)
-        if (!covered && (obj.content is Handwriting || obj.content is Drawing || obj.content is Photo || obj.content is Audio)) ActionButton("Export", GhostIcons.Export, enabled = !busy, onClick = onExport)
+        if (!covered && (obj.content is Handwriting || obj.content is Drawing || obj.content is Photo || obj.content is Audio || (obj.content as? com.ghostnotes.shared.domain.model.Model3D)?.modelId != null)) ActionButton("Export", GhostIcons.Export, enabled = !busy, onClick = onExport)
     }
 }
 
@@ -817,8 +865,20 @@ private fun contentFacts(c: GhostContent): List<Pair<String, String>> = when (c)
     is Handwriting -> listOf("Page" to "${c.width} × ${c.height} px", "Strokes" to c.strokeCount.toString())
     is Drawing -> listOf("Canvas" to "${c.width} × ${c.height} px", "Layers" to c.layerCount.toString(), "Imported images" to c.images.size.toString())
     is Photo -> listOf("Original" to "${c.originalWidth} × ${c.originalHeight} px", "Frame" to com.ghostnotes.ui.render.PhotoFrames.label(c.edit.frame))
-    is Audio -> listOf("Length" to Waveform.formatDuration(c.trimmedDurationMs), "Recorded" to Waveform.formatDuration(c.durationMs))
+    is Audio -> listOfNotNull(
+        "Length" to Waveform.formatDuration(com.ghostnotes.shared.domain.creative.AudioPrograms.totalMs(c)),
+        "Recordings" to c.allClips.size.toString() + c.allClips.count { it.kind == com.ghostnotes.shared.domain.model.ClipKind.AMBIENT }.let { if (it > 0) " ($it ambient)" else "" },
+        "Recorded" to Waveform.formatDuration(c.allClips.sumOf { it.durationMs }),
+        ("Speed" to "${c.speed}×").takeIf { c.speed != 1f },
+        ("Loop" to "On").takeIf { c.loop },
+        ("Markers" to c.markers.size.toString()).takeIf { c.markers.isNotEmpty() },
+    )
     is com.ghostnotes.shared.domain.model.Sticker -> listOf("Sticker" to (com.ghostnotes.ui.render.StickerCatalog.get(c.stickerId)?.name ?: c.stickerId))
-    is com.ghostnotes.shared.domain.model.Model3D -> listOf("Shape" to com.ghostnotes.ui.render.Models.shapeLabel(c.shape), "Real-world size" to "${c.sizeCm.toInt()} cm")
+    is com.ghostnotes.shared.domain.model.Model3D -> listOfNotNull(
+        if (c.modelId != null) "Model" to "From the 3D model library" else "Shape" to com.ghostnotes.ui.render.Models.shapeLabel(c.shape),
+        "Real-world size" to "${c.sizeCm.toInt()} cm",
+        "Material" to com.ghostnotes.ui.render.Models.materialLabel(c.material),
+        ("On a surface" to com.ghostnotes.ui.render.Models.pivotLabel(c.pivot) + if (c.liftCm != 0f) ", ${if (c.liftCm > 0) "+" else ""}${c.liftCm} cm" else "").takeIf { c.pivot != com.ghostnotes.shared.domain.model.ModelPivot.BASE || c.liftCm != 0f },
+    )
     is GhostContent.Unsupported, is GhostContent.Protected -> emptyList()
 }

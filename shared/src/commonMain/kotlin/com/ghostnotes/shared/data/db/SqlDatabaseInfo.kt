@@ -47,6 +47,10 @@ class SqlDatabaseInfo(
                 "offline_region" to db.mapTilesQueries.countRegions().executeAsOne(),
                 "map_place_name" to db.mapTilesQueries.countNames().executeAsOne(),
                 "ghost_moment" to db.momentsQueries.countMoments().executeAsOne(),
+                "ghost_trail" to db.trailsQueries.countTrails().executeAsOne(),
+                "trail_run" to db.trailsQueries.countRuns().executeAsOne(),
+                "custom_brush" to db.customBrushQueries.countBrushes().executeAsOne(),
+                "model_asset" to db.modelAssetQueries.countModels().executeAsOne(),
             )
         }
     ) {

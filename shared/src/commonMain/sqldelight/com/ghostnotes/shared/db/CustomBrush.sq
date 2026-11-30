@@ -1,0 +1,24 @@
+-- Schema v7 (Phase 8). The user's own drawing brushes (stamp-engine parameter sets, JSON).
+-- A stroke copies its brush's parameters, so deleting or editing a brush never changes a saved drawing.
+CREATE TABLE custom_brush (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    brush_json TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+selectBrushes:
+SELECT * FROM custom_brush ORDER BY name COLLATE NOCASE;
+
+insertBrush:
+INSERT INTO custom_brush(id, name, brush_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?);
+
+updateBrush:
+UPDATE custom_brush SET name = :name, brush_json = :brushJson, updated_at = :updatedAt WHERE id = :id;
+
+deleteBrush:
+DELETE FROM custom_brush WHERE id = ?;
+
+countBrushes:
+SELECT COUNT(*) FROM custom_brush;

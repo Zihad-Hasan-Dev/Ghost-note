@@ -368,7 +368,7 @@ object RenderMeshes {
      * faces sharing that vertex within [creaseDeg], so curved shapes look smooth and edges stay sharp.
      * The shader turns normals towards the viewer, so the meshes' winding does not matter.
      */
-    fun build(key: String, mesh: Mesh, creaseDeg: Float = 40f): RenderMesh {
+    fun build(key: String, mesh: Mesh, creaseDeg: Float = 40f, cornerColors: FloatArray? = null): RenderMesh {
         val v = mesh.vertices
         val tris = mesh.triangles
         val faceCount = tris.size / 3
@@ -409,7 +409,7 @@ object RenderMeshes {
                 out[o++] = n.x; out[o++] = n.y; out[o++] = n.z
             }
         }
-        return RenderMesh(key, out)
+        return RenderMesh(key, out, cornerColors?.takeIf { it.size == faceCount * 9 })
     }
 
     private fun vec(v: FloatArray, i: Int) = Vector3(v[i * 3], v[i * 3 + 1], v[i * 3 + 2])

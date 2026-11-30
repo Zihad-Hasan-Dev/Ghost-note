@@ -32,6 +32,16 @@ actual object ImageCodec {
 
     actual fun encodeJpeg(image: ImageBitmap, quality: Int): ByteArray = encode(image, Bitmap.CompressFormat.JPEG, quality)
 
+    actual fun encodeWebp(image: ImageBitmap, quality: Int): ByteArray {
+        val format = if (android.os.Build.VERSION.SDK_INT >= 30) {
+            if (quality >= 100) Bitmap.CompressFormat.WEBP_LOSSLESS else Bitmap.CompressFormat.WEBP_LOSSY
+        } else @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP
+        return encode(image, format, quality)
+    }
+
+    actual fun fromArgb(pixels: IntArray, width: Int, height: Int): ImageBitmap =
+        Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888).copy(Bitmap.Config.ARGB_8888, true).asImageBitmap()
+
     private fun encode(image: ImageBitmap, format: Bitmap.CompressFormat, quality: Int): ByteArray {
         val out = ByteArrayOutputStream()
         val bmp = image.asAndroidBitmap()

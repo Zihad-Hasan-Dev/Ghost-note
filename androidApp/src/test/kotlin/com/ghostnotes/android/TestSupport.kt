@@ -76,6 +76,7 @@ class TestGhostNotesApplication : GhostNotesApplication() {
             single { FakeMediaPicker() }
             single<MediaPicker> { get<FakeMediaPicker>() }
             single<FileExporter> { get<FakeMediaPicker>() }
+            single<com.ghostnotes.shared.platform.FilePicker> { get<FakeMediaPicker>() }
             single<AudioRecorder> { FakeAudioRecorder(cacheDir) }
             single { AudioPlayerFactory { FakeAudioPlayer() } }
             // ARCore needs a certified device with a camera; the JVM has neither.
@@ -236,9 +237,13 @@ class FakeLocationProvider(val fix: GeoFix = GeoFix(GeoCoordinate(23.7808, 90.27
 }
 
 
-class FakeMediaPicker : MediaPicker, FileExporter {
+class FakeMediaPicker : MediaPicker, FileExporter, com.ghostnotes.shared.platform.FilePicker {
     val exported = mutableListOf<Pair<String, ByteArray>>()
     var picks = 0
+    /** What the system file picker returns next (null: the user cancelled). */
+    @Volatile var nextFile: com.ghostnotes.shared.platform.PickedFile? = null
+
+    override suspend fun pickFile(mimeTypes: List<String>, maxBytes: Long): AppResult<com.ghostnotes.shared.platform.PickedFile?> = AppResult.Ok(nextFile)
 
     /** A real 640×480 JPEG with a gradient and a circle, so crops, rotations and renders have content. */
     fun samplePhoto(): PickedImage {
@@ -265,8 +270,10 @@ class FakeAudioRecorder(private val dir: File) : AudioRecorder {
     override val state: StateFlow<RecorderState> = _state
     override val canPause = true
     private var file: File? = null
+    @Volatile var lastMode: com.ghostnotes.shared.platform.RecordingMode? = null
 
-    override suspend fun start(): AppResult<Unit> {
+    override suspend fun start(mode: com.ghostnotes.shared.platform.RecordingMode): AppResult<Unit> {
+        lastMode = mode
         file = File(dir, "fake-rec-${System.nanoTime()}.m4a").apply { writeBytes(ByteArray(4096) { (it % 251).toByte() }) }
         _state.value = RecorderState(RecorderStatus.RECORDING, 0, 0.6f)
         return AppResult.Ok(Unit)
@@ -281,19 +288,64 @@ class FakeAudioRecorder(private val dir: File) : AudioRecorder {
     override fun discard() { file?.delete(); file = null; _state.value = RecorderState() }
 }
 
+/**
+ * A player whose clock really runs: while playing, the position advances with the playback speed (in real time),
+ * and it stops at the end of its window like the platform players, so multi-clip playback, looping and speed are
+ * exercised for real by the shared [com.ghostnotes.shared.platform.ProgramPlayer].
+ */
 class FakeAudioPlayer : AudioPlayer {
     private val _state = MutableStateFlow(PlayerState())
     override val state: StateFlow<PlayerState> = _state
+    private var windowStart = 0L
+    private var windowEnd = DURATION
+    @Volatile var currentSpeed = 1f
+    @Volatile var currentVolume = 1f
+    private var clock: java.util.Timer? = null
+    val loadedPaths = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+    init { created += this }
+
     override suspend fun load(path: String): AppResult<Long> {
         if (!File(path).exists()) return AppResult.Err(com.ghostnotes.shared.core.AppError.NotFound(path))
-        _state.value = PlayerState(PlayerStatus.READY, 0, 3_200)
-        return AppResult.Ok(3_200)
+        stopClock()
+        loadedPaths += path
+        windowStart = 0; windowEnd = DURATION
+        _state.value = PlayerState(PlayerStatus.READY, 0, DURATION)
+        return AppResult.Ok(DURATION)
     }
-    override fun setWindow(startMs: Long, endMs: Long) = Unit
-    override fun play() = _state.update { it.copy(status = PlayerStatus.PLAYING) }
-    override fun pause() = _state.update { it.copy(status = PlayerStatus.PAUSED) }
-    override fun seekTo(positionMs: Long) = _state.update { it.copy(positionMs = positionMs) }
-    override fun release() { _state.value = PlayerState() }
+    override fun setWindow(startMs: Long, endMs: Long) {
+        windowStart = startMs.coerceIn(0, DURATION); windowEnd = endMs.coerceIn(windowStart, DURATION)
+        val p = _state.value.positionMs
+        if (p < windowStart || p > windowEnd) _state.update { it.copy(positionMs = windowStart) }
+    }
+    override fun play() {
+        if (_state.value.positionMs < windowStart || _state.value.positionMs >= windowEnd - 20) _state.update { it.copy(positionMs = windowStart) }
+        _state.update { it.copy(status = PlayerStatus.PLAYING) }
+        stopClock()
+        clock = java.util.Timer(true).apply {
+            scheduleAtFixedRate(object : java.util.TimerTask() {
+                override fun run() {
+                    val next = _state.value.positionMs + (TICK * currentSpeed).toLong()
+                    if (next >= windowEnd) {
+                        stopClock()
+                        _state.update { it.copy(status = PlayerStatus.COMPLETED, positionMs = windowStart) }
+                    } else _state.update { it.copy(positionMs = next) }
+                }
+            }, TICK, TICK)
+        }
+    }
+    private fun stopClock() { clock?.cancel(); clock = null }
+    override fun pause() { stopClock(); _state.update { it.copy(status = PlayerStatus.PAUSED) } }
+    override fun seekTo(positionMs: Long) = _state.update { it.copy(positionMs = positionMs.coerceIn(windowStart, windowEnd)) }
+    override fun setSpeed(speed: Float) { currentSpeed = speed }
+    override fun setVolume(volume: Float) { currentVolume = volume }
+    override fun release() { stopClock(); _state.value = PlayerState() }
+
+    companion object {
+        const val DURATION = 3_200L
+        const val TICK = 20L
+        val created = java.util.concurrent.CopyOnWriteArrayList<FakeAudioPlayer>()
+    }
 }
 
 

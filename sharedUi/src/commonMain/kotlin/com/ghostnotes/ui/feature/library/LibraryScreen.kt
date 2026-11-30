@@ -98,6 +98,10 @@ data class LibraryNav(
     val onDuplicates: () -> Unit = {},
     /** Phase 7: the Memories timeline. */
     val onMemories: () -> Unit = {},
+    /** Phase 8: every recording; trails and treasure hunts; the 3D model library. */
+    val onSounds: () -> Unit = {},
+    val onTrails: () -> Unit = {},
+    val onModels: () -> Unit = {},
 )
 
 /** The Library tab. */
@@ -379,6 +383,9 @@ private fun OrganiseShortcuts(state: LibraryUi, duplicates: Int, nav: LibraryNav
         Shortcut(GhostIcons.Label, "Labels", state.catalog.labels.size, nav.onLabels)
         Shortcut(GhostIcons.Copy, "Duplicates", duplicates, nav.onDuplicates)
         Shortcut(GhostIcons.Sparkle, "Memories", state.counts[LibrarySection.CAPSULES] ?: 0, nav.onMemories)
+        Shortcut(GhostIcons.Waves, "Sounds", state.counts[LibrarySection.AUDIO] ?: 0, nav.onSounds)
+        Shortcut(GhostIcons.Trail, "Trails", -1, nav.onTrails)
+        Shortcut(GhostIcons.Import, "3D models", -1, nav.onModels)
     }
 }
 
@@ -388,7 +395,7 @@ private fun Shortcut(icon: ImageVector, label: String, count: Int, onClick: () -
         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
-            Text("$label $count", style = MaterialTheme.typography.labelLarge)
+            Text(if (count >= 0) "$label $count" else label, style = MaterialTheme.typography.labelLarge)
         }
     }
 }
@@ -495,7 +502,7 @@ private fun previewLine(obj: GhostObject): String? = if (com.ghostnotes.shared.d
     is GhostContent.PlainText -> c.text.lineSequence().firstOrNull { it.isNotBlank() }
     is RichText -> c.text.lineSequence().firstOrNull { it.isNotBlank() }
     is Photo -> c.caption.ifBlank { null }
-    is Audio -> Waveform.formatDuration(c.trimmedDurationMs)
+    is Audio -> Waveform.formatDuration(com.ghostnotes.shared.domain.creative.AudioPrograms.totalMs(c))
     is Sticker -> c.label.ifBlank { null }
     else -> obj.description.lineSequence().firstOrNull { it.isNotBlank() }
 }

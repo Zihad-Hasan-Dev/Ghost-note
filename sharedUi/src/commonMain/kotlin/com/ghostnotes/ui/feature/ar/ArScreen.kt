@@ -310,7 +310,7 @@ fun ArScreen(
                                     unit = settings.distanceUnit,
                                     busy = busy != null,
                                     playing = mine && player.status == PlayerStatus.PLAYING,
-                                    progress = if (audio != null && mine && audio.trimmedDurationMs > 0) ((player.positionMs - audio.trimStartMs).toFloat() / audio.trimmedDurationMs).coerceIn(0f, 1f) else -1f,
+                                    progress = if (audio != null && mine && com.ghostnotes.shared.domain.creative.AudioPrograms.totalMs(audio) > 0) (player.positionMs.toFloat() / com.ghostnotes.shared.domain.creative.AudioPrograms.totalMs(audio)).coerceIn(0f, 1f) else -1f,
                                     animate = animate,
                                     onPlay = { vm.togglePlay(sel.obj) },
                                     onClose = { vm.select(null) },

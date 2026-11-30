@@ -46,13 +46,36 @@ import kotlin.math.max
  * Camera (UIImagePickerController), photo library (PHPickerViewController, no permission needed)
  * and export (the share sheet, which includes "Save to Files" and "Save Image").
  */
-class IosMediaServices : MediaPicker, FileExporter {
+class IosMediaServices : MediaPicker, FileExporter, FilePicker {
     private val log = Logger.withTag("MediaServices")
     private val mutex = Mutex()
 
     // Delegates are weak in UIKit, so they are kept here while a picker is open.
     private var cameraDelegate: CameraDelegate? = null
     private var libraryDelegate: LibraryDelegate? = null
+    private var documentDelegate: DocumentDelegate? = null
+
+    /** Phase 8: the Files document picker; the chosen file is copied into the app's sandbox ("asCopy"). */
+    override suspend fun pickFile(mimeTypes: List<String>, maxBytes: Long): AppResult<PickedFile?> = mutex.withLock {
+        withContext(Dispatchers.Main) {
+            appCatching(mapError = { AppError.Storage("Could not open the file", it) }) {
+                val presenter = topViewController() ?: throw AppException(AppError.Unsupported("The file picker is not available right now"))
+                val types = listOfNotNull(platform.UniformTypeIdentifiers.UTTypeData)
+                val picker = platform.UIKit.UIDocumentPickerViewController(forOpeningContentTypes = types, asCopy = true)
+                val deferred = CompletableDeferred<NSURL?>()
+                val delegate = DocumentDelegate { deferred.complete(it) }
+                documentDelegate = delegate
+                picker.delegate = delegate
+                picker.allowsMultipleSelection = false
+                presenter.presentViewController(picker, animated = true, completion = null)
+                val url = try { deferred.await() } finally { documentDelegate = null }
+                url ?: return@appCatching null
+                val data = NSData.create(contentsOfURL = url) ?: throw AppException(AppError.Storage("The selected file could not be read"))
+                if (data.length.toLong() > maxBytes) throw AppException(AppError.Validation("The file is larger than ${maxBytes / (1024 * 1024)} MB"))
+                PickedFile(url.lastPathComponent ?: "file", data.toByteArray())
+            }
+        }
+    }
 
     override fun hasCamera(): Boolean =
         UIImagePickerController.isSourceTypeAvailable(UIImagePickerControllerSourceType.UIImagePickerControllerSourceTypeCamera)
@@ -143,6 +166,16 @@ class IosMediaServices : MediaPicker, FileExporter {
 
         override fun imagePickerControllerDidCancel(picker: UIImagePickerController) {
             picker.dismissViewControllerAnimated(true, completion = null)
+            onDone(null)
+        }
+    }
+
+    private class DocumentDelegate(private val onDone: (NSURL?) -> Unit) : NSObject(), platform.UIKit.UIDocumentPickerDelegateProtocol {
+        override fun documentPicker(controller: platform.UIKit.UIDocumentPickerViewController, didPickDocumentsAtURLs: List<*>) {
+            onDone(didPickDocumentsAtURLs.firstOrNull() as? NSURL)
+        }
+
+        override fun documentPickerWasCancelled(controller: platform.UIKit.UIDocumentPickerViewController) {
             onDone(null)
         }
     }

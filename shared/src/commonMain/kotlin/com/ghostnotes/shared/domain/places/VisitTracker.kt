@@ -43,6 +43,13 @@ class VisitTracker(
     private val mutex = Mutex()
     private val _events = MutableSharedFlow<VisitEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<VisitEvent> = _events.asSharedFlow()
+    private val listeners = ArrayList<suspend (GeoFix) -> Unit>()
+
+    /**
+     * Others that want the same live fixes (Phase 8: trails unlock their stops). They see every fix the location
+     * screens receive, whether or not visits are recorded, and must not throw.
+     */
+    fun addFixListener(listener: suspend (GeoFix) -> Unit) { listeners += listener }
 
     /** Never throws: a failure to record a visit must not disturb the screen that got the fix. */
     suspend fun onFix(fix: GeoFix) {
@@ -52,6 +59,15 @@ class VisitTracker(
             throw e
         } catch (e: Throwable) {
             log.w(e) { "Could not update visits" }
+        }
+        for (l in listeners.toList()) {
+            try {
+                l(fix)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                log.w(e) { "A fix listener failed" }
+            }
         }
     }
 
