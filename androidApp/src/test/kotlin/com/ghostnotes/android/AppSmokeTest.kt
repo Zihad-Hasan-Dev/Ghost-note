@@ -74,7 +74,7 @@ class AppSmokeTest {
 
         goTo("Settings", "Stored on this device only")
         node("Diagnostics").performScrollTo().performClick()
-        waitForText("schema v7")
+        waitForText("schema v8")
         compose.onNodeWithContentDescription("Back").performClick()
         waitForText("Stored on this device only")
 

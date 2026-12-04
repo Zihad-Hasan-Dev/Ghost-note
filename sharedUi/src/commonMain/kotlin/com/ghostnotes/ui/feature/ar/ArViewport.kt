@@ -70,6 +70,8 @@ private fun BakeOne(obj: GhostObject, textureKey: String, onBaked: (GhostObject,
     val layer = rememberGraphicsLayer()
     val density = LocalDensity.current
     val loader = koinInject<MediaLoader>()
+    // Phase 10: smaller card textures on low-memory devices.
+    val maxTexture = koinInject<com.ghostnotes.shared.core.DeviceProfile>().budget.arTextureMaxPx
     var size by remember { mutableStateOf(IntSize.Zero) }
     var ready by remember { mutableStateOf(false) }
     val recorded = remember { MutableStateFlow(false) }
@@ -104,7 +106,7 @@ private fun BakeOne(obj: GhostObject, textureKey: String, onBaked: (GhostObject,
         delay(150)
         val texture = runCatching {
             val full = layer.toImageBitmap()
-            val scaled = downscale(full, MAX_TEXTURE)
+            val scaled = downscale(full, maxTexture)
             val px = IntArray(scaled.width * scaled.height)
             scaled.readPixels(px)
             ArTexture(textureKey, scaled.width, scaled.height, px)
@@ -140,4 +142,3 @@ private fun plainCard(key: String): ArTexture {
     return ArTexture("$key#plain", w, h, px)
 }
 
-private const val MAX_TEXTURE = 1024

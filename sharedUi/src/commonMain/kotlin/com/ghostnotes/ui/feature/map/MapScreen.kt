@@ -134,6 +134,12 @@ fun MapScreen(
     }
     var positioned by rememberSaveable { mutableStateOf(settings.mapLastLatitude != null) }
     val tiles = remember { TileRenderCache(vm.tileService, scope) }
+    // Phase 10: while the map is shown, memory pressure drops the tiles that are off screen.
+    val pressure = org.koin.compose.koinInject<com.ghostnotes.shared.core.MemoryPressure>()
+    androidx.compose.runtime.DisposableEffect(tiles) {
+        pressure.register("map-tiles") { level -> if (level != com.ghostnotes.shared.core.TrimLevel.BACKGROUND) tiles.trimForMemory() }
+        onDispose { pressure.unregister("map-tiles") }
+    }
     var mode by rememberSaveable { mutableStateOf(MapMode.BROWSE) }
     var fixTarget by rememberSaveable { mutableStateOf<String?>(null) }
     var showLayers by rememberSaveable { mutableStateOf(false) }

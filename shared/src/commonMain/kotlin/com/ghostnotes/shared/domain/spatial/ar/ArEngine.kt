@@ -67,6 +67,8 @@ data class ArFrameInfo(
     val featurePoints: Int = 0,
     val depthSupported: Boolean = false,
     val depthActive: Boolean = false,
+    /** Phase 10: real objects (or, on iOS, people) are hiding ghosts behind them in this frame. */
+    val occlusionActive: Boolean = false,
     val light: LightEstimate = LightEstimate.DEFAULT,
     val worldMapping: WorldMappingStatus = WorldMappingStatus.UNSUPPORTED,
     val framesPerSecond: Float = 0f,
@@ -174,7 +176,13 @@ enum class NodeMotion {
 }
 
 /** [animate] false (reduce motion, or turned off in AR settings) freezes every ambient animation. */
-data class ArDisplayOptions(val showPlanes: Boolean = true, val showFeaturePoints: Boolean = false, val animate: Boolean = true)
+data class ArDisplayOptions(
+    val showPlanes: Boolean = true,
+    val showFeaturePoints: Boolean = false,
+    val animate: Boolean = true,
+    /** Phase 10: hide the parts of ghosts that are behind real things, where the device measures depth. */
+    val occlusion: Boolean = true,
+)
 
 /** Camera settings the user can change in the AR view. */
 data class ArCameraControls(val torch: Boolean = false, val autoFocus: Boolean = true)

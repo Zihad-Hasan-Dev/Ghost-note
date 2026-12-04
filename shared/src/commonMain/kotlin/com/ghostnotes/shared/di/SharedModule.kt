@@ -67,6 +67,12 @@ val sharedModule: Module = module {
     single { IdGenerator.Uuid }
     single { ApplicationScope() }
     single { AppLifecycleTracker(get()) }
+    // Phase 10: caches give memory back when the platform asks (onTrimMemory / memory warnings).
+    single {
+        com.ghostnotes.shared.core.MemoryPressure().also { p ->
+            p.register("posed-meshes") { level -> com.ghostnotes.shared.domain.model3d.ModelMeshes.trim(level) }
+        }
+    }
     single { DiagnosticsLogBuffer(clock = get()) }
     single { CrashRecorder(get<AppDirectories>().logs, get()) }
     single { FileLogWriter(get<AppDirectories>().logs, get<ApplicationScope>().scope, clock = get()) }

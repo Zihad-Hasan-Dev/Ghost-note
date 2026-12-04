@@ -177,6 +177,8 @@ class ArViewModel(
     private val trailPlay: com.ghostnotes.shared.domain.trails.TrailPlayService? = null,
     /** Phase 8: imported 3D models (parsed, textures baked to colours) for solid AR objects. */
     private val models: com.ghostnotes.ui.media.ModelLoader? = null,
+    /** Phase 10: battery saver turns AR animations off (tracking and rendering continue). */
+    private val power: com.ghostnotes.shared.core.PowerMonitor? = null,
 ) : ViewModel() {
     private val log = Logger.withTag("ArScreen")
     private val sharing = SharingStarted.WhileSubscribed(5_000)
@@ -355,8 +357,13 @@ class ArViewModel(
             combine(listOf<kotlinx.coroutines.flow.Flow<Any?>>(nearby, _mode, _preview, _selected, _textures, live, player.state, _playingObject, _meshes)) { it.size }.collect { buildScene() }
         }
         viewModelScope.launch {
-            settings.map { ArDisplayOptions(it.arShowPlanes, it.arShowFeaturePoints, animate = it.arAnimations && !it.reduceMotion) }
-                .distinctUntilChanged().collect(engine::setDisplayOptions)
+            combine(settings, power?.powerSaving ?: kotlinx.coroutines.flow.flowOf(false)) { it, saving ->
+                ArDisplayOptions(
+                    it.arShowPlanes, it.arShowFeaturePoints,
+                    animate = it.arAnimations && !com.ghostnotes.shared.core.MotionPolicy.reduceMotion(it.reduceMotion, saving),
+                    occlusion = it.arOcclusion,
+                )
+            }.distinctUntilChanged().collect(engine::setDisplayOptions)
         }
         // Step 3: relocalization of the visible ghosts within AR range, whenever that set changes.
         viewModelScope.launch {

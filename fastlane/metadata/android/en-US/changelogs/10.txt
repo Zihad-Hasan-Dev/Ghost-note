@@ -1,0 +1,6 @@
+Ghost Notes 1.0:
+• Ghosts hide behind real objects on phones with depth
+• Smoother, more accurate AR placement and lighting
+• Longer battery life: calmer background, battery-saver aware, AR pauses when idle
+• Faster on older phones; large photos and 3D models use less memory
+• Touch feedback, larger touch targets and better support for large text

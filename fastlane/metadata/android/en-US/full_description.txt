@@ -1,0 +1,38 @@
+Ghost Notes is your own layer on the physical world. Leave a handwritten note on a park bench, a voice recording at your favourite tea stall, a photograph beside a building or a drawing on a real wall — and find them again when you return.
+
+It is a personal app: no account, no cloud, no social feed. Everything stays on your phone.
+
+CREATE
+• Text notes with fonts, colours, themes and styles
+• Handwriting and a layered drawing studio with brushes, shapes, selections and effects
+• Photos with crop, rotation, adjustments, frames and captions
+• Audio ghosts: record, trim, edit clips, change speed, loop
+• Stickers and 3D objects, including your own glTF/GLB/OBJ models
+
+PLACE IN AR
+• Put ghosts on real floors, tables and walls; move, rotate, resize and lock them
+• Ghosts hide behind real objects on phones that measure depth
+• Come back days later: Ghost Notes recognises the spot and puts each ghost back where you left it — or says honestly that it is still looking, and lets you help
+
+EXPLORE
+• A radar and direction hints for nearby ghosts
+• A dark personal map with your ghosts and places, clusters, filters and search
+• Places, groups, visits and location history
+
+ORGANISE
+• Library with folders, collections, labels, tags, favourites, archive and trash
+• Search everything; sort, filter and act on many ghosts at once
+
+TIME AND SECRETS
+• Time capsules that open on a date you choose
+• Ghosts that appear only at certain times, days or distances
+• Secret notes, password-protected (encrypted) ghosts and locked collections
+• Memories: special dates, milestones, planned visits and reminders
+
+TRAILS
+• Build your own journeys and treasure hunts with clues, riddles and a final reward
+
+YOURS ALONE
+• App lock with PIN or fingerprint/face
+• Local backups, encrypted export and import, data health checks
+• Works offline. The only network use is optional street-map tiles, and the app shows you every request

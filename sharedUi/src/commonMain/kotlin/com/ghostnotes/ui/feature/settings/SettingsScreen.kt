@@ -112,7 +112,11 @@ fun SettingsScreen(
 
         SectionLabel("Experience")
         GhostCard {
-            ToggleRow("Reduce motion", "Stops the drifting background glow and other decorative animation", s.reduceMotion) { v ->
+            // Phase 10: say why motion stopped when the system's battery saver is on.
+            val power = org.koin.compose.koinInject<com.ghostnotes.shared.core.PowerMonitor>()
+            val saving by power.powerSaving.collectAsStateWithLifecycle()
+            if (saving) com.ghostnotes.ui.designsystem.StatusPill("Battery saver on · motion paused", com.ghostnotes.ui.designsystem.Tone.INFO)
+            ToggleRow("Reduce motion", "Stops the drifting background glow and other decorative animation. Battery saver does the same while it is on", s.reduceMotion) { v ->
                 vm.update { it.copy(reduceMotion = v) }
             }
         }
@@ -126,7 +130,8 @@ fun SettingsScreen(
             ToggleRow("Floating labels", "Titles and distances over the ghosts in the AR view", s.arShowLabels) { v -> vm.update { it.copy(arShowLabels = v) } }
             ToggleRow("Radar", "Nearby ghosts around you in the AR view, ahead at the top", s.arShowRadar) { v -> vm.update { it.copy(arShowRadar = v) } }
             ToggleRow("Direction hints", "Approximate markers (GPS and compass) for ghosts whose exact spot is not known yet", s.arShowApproximate) { v -> vm.update { it.copy(arShowApproximate = v) } }
-            ToggleRow("AR animations", "Gentle hover, entrances and moving audio waveforms. Also off with “Reduce motion”", s.arAnimations) { v -> vm.update { it.copy(arAnimations = v) } }
+            ToggleRow("AR animations", "Gentle hover, entrances and moving audio waveforms. Also off with “Reduce motion” and in battery saver", s.arAnimations) { v -> vm.update { it.copy(arAnimations = v) } }
+            ToggleRow("Hide behind real objects", com.ghostnotes.ui.feature.ar.OCCLUSION_HELP, s.arOcclusion) { v -> vm.update { it.copy(arOcclusion = v) } }
             ToggleRow("Show tracking points", "Draws the points AR is following. Few points means tracking is weak here", s.arShowFeaturePoints) { v ->
                 vm.update { it.copy(arShowFeaturePoints = v) }
             }

@@ -39,7 +39,11 @@ import kotlin.time.Duration
  * Android location. Uses the Fused Location Provider when Google Play services is present, and
  * falls back to the framework LocationManager on devices without it.
  */
-class AndroidLocationProvider(private val context: Context) : LocationProvider {
+class AndroidLocationProvider(
+    private val context: Context,
+    /** Phase 10: battery saver makes slow updates use balanced accuracy. */
+    private val power: com.ghostnotes.shared.core.PowerMonitor? = null,
+) : LocationProvider {
     private val log = Logger.withTag("Location")
     private val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager?
     private val hasPlayServices: Boolean by lazy {
@@ -114,11 +118,15 @@ class AndroidLocationProvider(private val context: Context) : LocationProvider {
                     result.lastLocation?.let { trySend(it.toGeoFix(LocationSource.FUSED)) }
                 }
             }
-            val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, intervalMillis)
+            // Phase 10: in battery saver, slow updates (Map, Explore) use Wi-Fi/cell-assisted balanced accuracy; AR and
+            // trails (faster updates) stay precise.
+            val balanced = com.ghostnotes.shared.core.MotionPolicy.balancedLocation(intervalMillis, power?.powerSaving?.value == true)
+            val priority = if (balanced) Priority.PRIORITY_BALANCED_POWER_ACCURACY else Priority.PRIORITY_HIGH_ACCURACY
+            val request = LocationRequest.Builder(priority, intervalMillis)
                 .setMinUpdateIntervalMillis(intervalMillis / 2)
                 .build()
             fused.requestLocationUpdates(request, callback, Looper.getMainLooper())
-            log.d { "Fused location updates started (${intervalMillis} ms)" }
+            log.d { "Fused location updates started (${intervalMillis} ms${if (balanced) ", balanced for battery saver" else ""})" }
             awaitClose {
                 fused.removeLocationUpdates(callback)
                 log.d { "Fused location updates stopped" }

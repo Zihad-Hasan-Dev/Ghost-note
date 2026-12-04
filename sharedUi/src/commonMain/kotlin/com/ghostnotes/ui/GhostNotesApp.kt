@@ -99,8 +99,11 @@ fun GhostNotesApp() {
     val vm: StartupViewModel = koinViewModel()
     val startup by vm.state.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
+    // Phase 10: battery saver / Low Power Mode stops decorative motion like the Reduce motion setting does.
+    val power = org.koin.compose.koinInject<com.ghostnotes.shared.core.PowerMonitor>()
+    val powerSaving by power.powerSaving.collectAsStateWithLifecycle()
 
-    GhostTheme(reduceMotion = settings.reduceMotion) {
+    GhostTheme(reduceMotion = com.ghostnotes.shared.core.MotionPolicy.reduceMotion(settings.reduceMotion, powerSaving)) {
         GhostBackground {
             Crossfade(targetState = startup::class, label = "startup") { phase ->
                 when (phase) {

@@ -124,7 +124,9 @@ fun StudioScaffold(
     var confirmDiscard by remember { mutableStateOf(false) }
     val requestClose = { if (save.dirty && !save.saving) confirmDiscard = true else onClose() }
     BackHandler(enabled = save.dirty && !save.saving) { confirmDiscard = true }
-    LaunchedEffect(save.savedId) { save.savedId?.let(onSaved) }
+    val haptics = com.ghostnotes.ui.designsystem.rememberGhostHaptics()
+    LaunchedEffect(save.savedId) { save.savedId?.let { haptics.success(); onSaved(it) } }
+    LaunchedEffect(save.error) { if (save.error != null) haptics.reject() }
 
     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)).imePadding()) {
         TopAppBar(
@@ -390,7 +392,7 @@ fun DetailsPanel(save: SaveUi, onTitle: (String) -> Unit, onDescription: (String
     if (!save.isEdit) {
         ToggleRow(
             title = "Tag with current location",
-            description = "Saves a GPS position so this ghost can be found nearby. Precise AR placement comes in Phase 3.",
+            description = "Saves a GPS position so this ghost can be found nearby. Place it exactly in AR afterwards (Place in AR on its details).",
             checked = save.attachLocation,
             onCheckedChange = onAttachLocation,
         )

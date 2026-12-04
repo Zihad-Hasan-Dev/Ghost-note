@@ -40,6 +40,13 @@ open class GhostNotesApplication : Application() {
         })
     }
 
+    /** Phase 10: the system asks for memory back; image, model and mesh caches shrink or empty. */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        val trim = com.ghostnotes.shared.core.MemoryPressure.fromAndroidLevel(level) ?: return
+        GlobalContext.getOrNull()?.getOrNull<com.ghostnotes.shared.core.MemoryPressure>()?.trim(trim)
+    }
+
     /**
      * Never called on a device (the process is simply killed). The JVM tests call it after each test: the
      * app-wide background work (reminder planning, lock timers) is stopped and the database closed, so the

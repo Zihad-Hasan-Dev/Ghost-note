@@ -66,7 +66,7 @@ class ScreenshotTest {
         tab("Library", "Nothing here yet"); shot("05_library")
         tab("Settings", "Stored on this device only"); shot("06_settings")
         compose.onNode(hasText("Diagnostics", substring = true) and hasClickAction()).performScrollTo().performClick()
-        waitForText("schema v7"); shot("07_diagnostics")
+        waitForText("schema v8"); shot("07_diagnostics")
     }
 
     /** Landscape is ≥ 600dp wide, so the shell must switch from the bottom bar to a navigation rail. */

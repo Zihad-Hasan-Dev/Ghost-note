@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -117,7 +118,7 @@ fun GhostAppShell(nav: NavHostController = rememberNavController()) {
                                 selected = current == dest,
                                 onClick = { nav.navigateTopLevel(dest) },
                                 icon = { Icon(dest.icon, contentDescription = null) },
-                                label = { Text(dest.label) },
+                                label = { Text(dest.label, maxLines = 1, autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = MaterialTheme.typography.labelMedium.fontSize)) },
                                 colors = NavigationRailItemDefaults.colors(
                                     selectedIconColor = MaterialTheme.colorScheme.primary,
                                     selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -150,7 +151,8 @@ fun GhostAppShell(nav: NavHostController = rememberNavController()) {
                                     selected = current == dest,
                                     onClick = { nav.navigateTopLevel(dest) },
                                     icon = { Icon(dest.icon, contentDescription = null) },
-                                    label = { Text(dest.label, maxLines = 1) },
+                                    // Phase 10: with very large fonts the label shrinks to fit instead of being cut ("Setting").
+                                    label = { Text(dest.label, maxLines = 1, autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = MaterialTheme.typography.labelMedium.fontSize)) },
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = MaterialTheme.colorScheme.primary,
                                         selectedTextColor = MaterialTheme.colorScheme.primary,

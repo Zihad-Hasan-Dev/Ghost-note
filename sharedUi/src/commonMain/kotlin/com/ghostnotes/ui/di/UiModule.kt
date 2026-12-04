@@ -69,7 +69,7 @@ val uiModule = module {
     viewModel { com.ghostnotes.ui.feature.data.RecoveryViewModel(get(), get(), get(), get()) }
     viewModel { com.ghostnotes.ui.feature.data.PrivacyViewModel(get(), get(), get(), get(), get(), get(), get()) }
     viewModel { (placeObjectId: String, focusObjectId: String) ->
-        ArViewModel(placeObjectId, focusObjectId, get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get())
+        ArViewModel(placeObjectId, focusObjectId, get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), getOrNull())
     }
     // The object id is passed as a plain String parameter (GhostId is a value class, which is
     // unboxed on the JVM, so it is wrapped here explicitly).
@@ -89,7 +89,7 @@ val uiModule = module {
     viewModel { (trailId: String) -> com.ghostnotes.ui.feature.trails.TrailPlayViewModel(trailId, get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
 
     // Creation studio. An empty objectId means "create new".
-    single { MediaLoader(get(), get()) }
+    single { MediaLoader(get(), get(), get<com.ghostnotes.shared.core.DeviceProfile>().budget.imageCacheBytes, get()) }
     single { StudioSaver(get(), get(), get(), get(), get(), get(), get(), get(), drafts = getOrNull(), lifecycle = getOrNull()) }
     viewModel { (objectId: String) -> TextStudioViewModel(objectId, get()) }
     viewModel { (objectId: String, handwriting: Boolean) -> CanvasStudioViewModel(objectId, handwriting, get(), get(), get(), get(), get(), get()) }
@@ -97,6 +97,6 @@ val uiModule = module {
     viewModel { (objectId: String) -> AudioStudioViewModel(objectId, get(), get(), get(), get(), get()) }
     viewModel { (objectId: String) -> StickerStudioViewModel(objectId, get()) }
     viewModel { (objectId: String, modelId: String) -> ModelStudioViewModel(objectId, modelId, get(), get(), get()) }
-    single { com.ghostnotes.ui.media.ModelLoader(get(), get()) }
+    single { com.ghostnotes.ui.media.ModelLoader(get(), get(), get<com.ghostnotes.shared.core.DeviceProfile>().budget, get()) }
     viewModel { com.ghostnotes.ui.feature.models.ModelLibraryViewModel(get(), get(), get()) }
 }

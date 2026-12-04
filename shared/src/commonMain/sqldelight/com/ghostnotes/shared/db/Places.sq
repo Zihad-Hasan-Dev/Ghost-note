@@ -34,6 +34,8 @@ CREATE TABLE location_visit (
 );
 
 CREATE INDEX location_visit_location ON location_visit(location_id, arrived_at);
+-- Schema v8 (7.sqm).
+CREATE INDEX location_visit_open ON location_visit(left_at) WHERE left_at IS NULL;
 
 selectLocations:
 SELECT * FROM saved_location ORDER BY label COLLATE NOCASE;

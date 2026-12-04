@@ -41,9 +41,10 @@ class PermissionsViewModel(private val permissions: PermissionController) : View
 private data class PermissionInfo(val permission: AppPermission, val icon: ImageVector, val title: String, val why: String)
 
 private val permissionInfo = listOf(
-    PermissionInfo(AppPermission.LOCATION, GhostIcons.Location, "Location", "Used now to tag ghosts with a place and find them when you return. It is processed on this device only."),
-    PermissionInfo(AppPermission.CAMERA, GhostIcons.Camera, "Camera", "For the AR view (Phase 3) and photo capture (Phase 2). Not used in this build yet."),
-    PermissionInfo(AppPermission.MICROPHONE, GhostIcons.Microphone, "Microphone", "For audio ghosts (Phase 2). Not used in this build yet."),
+    PermissionInfo(AppPermission.LOCATION, GhostIcons.Location, "Location", "Tags ghosts with a place, finds the ones near you, shows you on the map, records visits to your places and unlocks trail stops. Only while the app is open; processed on this device only."),
+    PermissionInfo(AppPermission.CAMERA, GhostIcons.Camera, "Camera", "The AR view (placing and finding ghosts) and taking photos for photo ghosts. Images stay on this device."),
+    PermissionInfo(AppPermission.MICROPHONE, GhostIcons.Microphone, "Microphone", "Recording audio ghosts and ambient sounds, only while you press record. Recordings stay on this device."),
+    PermissionInfo(AppPermission.NOTIFICATIONS, GhostIcons.Bell, "Notifications", "Tells you when a time capsule can be opened and reminds you of the dates and visits you set. Scheduled on this device; nothing is sent."),
 )
 
 @Composable

@@ -1,11 +1,5 @@
 package com.ghostnotes.ui.designsystem
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,6 +16,9 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -72,30 +69,32 @@ import kotlin.math.sin
 
 /**
  * The atmospheric backdrop behind every screen: the base colour plus two soft glows that drift
- * slowly. With Reduce motion on, the glows stay still.
+ * slowly. With Reduce motion (or battery saver) on, the glows stay still.
+ *
+ * Phase 10: the drift used to be an infinite animation, which redrew the whole screen 60 times a second on every
+ * screen, forever. The glow moves well under a pixel per frame, so it now steps every
+ * [com.ghostnotes.shared.core.MotionPolicy.AMBIENT_FRAME_MS] and only the background layer is redrawn.
  */
 @Composable
 fun GhostBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     val colors = GhostTheme.colors
     val reduceMotion = LocalReduceMotion.current
-    val phase = if (reduceMotion) {
-        0.25f
-    } else {
-        val transition = rememberInfiniteTransition(label = "glow")
-        val p by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(durationMillis = 24_000, easing = LinearEasing), RepeatMode.Reverse),
-            label = "glowPhase",
-        )
-        p
+    val frameMs = com.ghostnotes.shared.core.MotionPolicy.ambientFrameMs(reduceMotion)
+    val phaseState = androidx.compose.runtime.produceState(0.25f, frameMs) {
+        if (frameMs == null) { value = 0.25f; return@produceState }
+        val start = kotlin.time.TimeSource.Monotonic.markNow()
+        while (true) {
+            value = ambientPhase(start.elapsedNow().inWholeMilliseconds)
+            kotlinx.coroutines.delay(frameMs)
+        }
     }
     Box(
         modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .drawBehind {
-                val angle = phase * 2 * kotlin.math.PI.toFloat()
+                // Read here (draw phase), so a new step redraws only this layer, never recomposes the screen.
+                val angle = phaseState.value * 2 * kotlin.math.PI.toFloat()
                 val c1 = Offset(size.width * (0.15f + 0.06f * cos(angle)), size.height * (0.08f + 0.04f * sin(angle)))
                 val c2 = Offset(size.width * (0.95f - 0.05f * sin(angle)), size.height * (0.72f + 0.05f * cos(angle)))
                 val r = size.maxDimension * 0.55f
@@ -104,6 +103,12 @@ fun GhostBackground(modifier: Modifier = Modifier, content: @Composable BoxScope
             },
         content = content,
     )
+}
+
+/** 0 → 1 → 0 over 48 s (the old 24 s reverse-repeating drift). */
+internal fun ambientPhase(elapsedMs: Long): Float {
+    val t = (elapsedMs % 48_000L) / 24_000f
+    return if (t <= 1f) t else 2f - t
 }
 
 /**
@@ -266,26 +271,6 @@ fun StatusPill(text: String, tone: Tone = Tone.NEUTRAL, modifier: Modifier = Mod
     }
 }
 
-/** States honestly that a feature belongs to a later phase. The app never fakes it. */
-@Composable
-fun PhaseNotice(phase: Int, text: String, modifier: Modifier = Modifier) {
-    Row(
-        modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
-            .background(GhostTheme.colors.glowSlate.copy(alpha = 0.25f))
-            .padding(GhostTheme.spacing.md),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Icon(GhostIcons.Info, contentDescription = null, tint = GhostTheme.colors.info, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(GhostTheme.spacing.sm))
-        Column {
-            Text("Not built yet · Phase $phase", style = MaterialTheme.typography.labelMedium, color = GhostTheme.colors.info)
-            Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
 @Composable
 fun InfoRow(label: String, value: String, mono: Boolean = false) {
     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.Top) {
@@ -382,11 +367,13 @@ fun LoadingState(message: String, modifier: Modifier = Modifier) {
 
 @Composable
 fun ToggleRow(title: String, description: String?, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    val haptics = rememberGhostHaptics()
     Row(
         Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .clip(MaterialTheme.shapes.small)
-            .clickable(role = Role.Switch) { onCheckedChange(!checked) }
+            .toggleable(value = checked, role = Role.Switch) { haptics.toggle(it); onCheckedChange(it) }
             .padding(vertical = GhostTheme.spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -430,6 +417,7 @@ fun NavigationRow(icon: ImageVector, title: String, description: String?, onClic
 /** A row of mutually exclusive choices, used for small settings like units. */
 @Composable
 fun <T> SegmentedChoice(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
+    val haptics = rememberGhostHaptics()
     Row(
         Modifier
             .clip(MaterialTheme.shapes.medium)
@@ -443,8 +431,10 @@ fun <T> SegmentedChoice(options: List<T>, selected: T, label: (T) -> String, onS
                 Modifier
                     .clip(MaterialTheme.shapes.small)
                     .background(if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent)
-                    .clickable(role = Role.RadioButton) { onSelect(option) }
+                    .selectable(selected = isSelected, role = Role.RadioButton) { if (!isSelected) haptics.tick(); onSelect(option) }
+                    .heightIn(min = 40.dp)
                     .padding(horizontal = 12.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center,
             ) {
                 Text(
                     label(option),

@@ -30,11 +30,19 @@
         <key>UIApplicationSupportsMultipleScenes</key>
         <false/>
     </dict>
+    <!-- Phase 10: the launch screen is the app's dark background with the ghost mark, like Android's splash. -->
     <key>UILaunchScreen</key>
     <dict>
         <key>UIColorName</key>
         <string>LaunchBackground</string>
+        <key>UIImageName</key>
+        <string>LaunchLogo</string>
+        <key>UIImageRespectsSafeAreaInsets</key>
+        <true/>
     </dict>
+    <!-- Ghost Notes uses only standard encryption (HTTPS, and AES for the user's own password-protected data). -->
+    <key>ITSAppUsesNonExemptEncryption</key>
+    <false/>
     <key>UIUserInterfaceStyle</key>
     <string>Dark</string>
     <key>UISupportedInterfaceOrientations</key>

@@ -17,6 +17,9 @@ CREATE TABLE ghost_moment (
 );
 
 CREATE INDEX ghost_moment_object ON ghost_moment(object_id);
+-- Schema v8 (7.sqm).
+CREATE INDEX ghost_moment_place ON ghost_moment(place_id);
+CREATE INDEX ghost_moment_date ON ghost_moment(moment_date, time_minute);
 
 selectAllMoments:
 SELECT * FROM ghost_moment ORDER BY moment_date, time_minute;

@@ -360,7 +360,7 @@ class Phase8DataTest {
             assertEquals(0L, d.trailsQueries.countTrails().executeAsOne())
             assertEquals(0L, d.customBrushQueries.countBrushes().executeAsOne())
             assertEquals(0L, d.modelAssetQueries.countModels().executeAsOne())
-            assertEquals(7L, com.ghostnotes.shared.db.GhostDatabase.Schema.version)
+            assertEquals(8L, com.ghostnotes.shared.db.GhostDatabase.Schema.version)
             assertEquals(GhostDatabase.Schema.version, DatabaseProvider.readUserVersion(dirs.databaseFile))
             assertTrue(File(dirs.root.toString(), "backups").listFiles()!!.any { it.name.startsWith("ghostnotes-v6-") }, "backed up before migrating")
         } finally {

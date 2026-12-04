@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -170,6 +171,9 @@ class ArCoordinatorTest {
         // ARCore recognises the patch somewhere in this session's (different) world frame.
         val newWorld = Pose(Vector3(3f, 0f, 1f), Quaternions.axisAngle(Axes.UP, 1.9f))
         engine.sightings.value = mapOf("p2|ref1" to ReferenceSighting("p2|ref1", newWorld.compose(patch), fullTracking = true))
+        // Phase 10: the first sighting is not trusted on its own; a steady one locks a moment later.
+        assertTrue(c.locks.value.isEmpty(), "one sighting is not enough")
+        advanceTimeBy(1_000)
 
         val lock = assertNotNull(c.locks.value["p2"])
         assertEquals(LockMethod.REFERENCE_IMAGE, lock.method)

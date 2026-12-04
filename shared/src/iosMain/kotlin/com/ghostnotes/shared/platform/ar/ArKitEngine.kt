@@ -70,6 +70,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import platform.ARKit.ARAnchor
 import platform.ARKit.ARCamera
 import platform.ARKit.AREnvironmentTexturing
+import platform.ARKit.ARFrameSemanticPersonSegmentationWithDepth
 import platform.ARKit.ARFrameSemanticSceneDepth
 import platform.ARKit.ARHitTestResult
 import platform.ARKit.ARHitTestResultTypeEstimatedHorizontalPlane
@@ -266,7 +267,15 @@ class ArKitEngine(private val clock: AppClock) : ArEngine {
         c.planeDetection = ARPlaneDetectionHorizontal or ARPlaneDetectionVertical
         c.environmentTexturing = AREnvironmentTexturing.AREnvironmentTexturingAutomatic
         c.lightEstimationEnabled = true
-        if (ARWorldTrackingConfiguration.supportsFrameSemantics(ARFrameSemanticSceneDepth)) c.frameSemantics = ARFrameSemanticSceneDepth
+        var semantics = c.frameSemantics
+        if (ARWorldTrackingConfiguration.supportsFrameSemantics(ARFrameSemanticSceneDepth)) semantics = semantics or ARFrameSemanticSceneDepth
+        // Phase 10 occlusion: ARSCNView hides virtual content behind people when the configuration segments them
+        // (A12 chip or newer). Scene-mesh occlusion of walls and furniture is not implemented on iOS.
+        if (options.value.occlusion && ARWorldTrackingConfiguration.supportsFrameSemantics(ARFrameSemanticPersonSegmentationWithDepth)) {
+            semantics = semantics or ARFrameSemanticPersonSegmentationWithDepth
+        }
+        c.frameSemantics = semantics
+        occlusionRunning = semantics and ARFrameSemanticPersonSegmentationWithDepth != 0uL
         c.detectionImages = NSSet.setWithArray(referenceImages) as Set<*>
         c.maximumNumberOfTrackedImages = 4
         c.autoFocusEnabled = controls.autoFocus
@@ -320,7 +329,17 @@ class ArKitEngine(private val clock: AppClock) : ArEngine {
 
     override fun snapshot(): ArSnapshot? = latest.value
     override fun setScene(nodes: List<ArNode>) { scene.value = nodes }
-    override fun setDisplayOptions(options: ArDisplayOptions) { this.options.value = options }
+    override fun setDisplayOptions(options: ArDisplayOptions) {
+        val occlusionChanged = options.occlusion != this.options.value.occlusion
+        this.options.value = options
+        // Phase 10: turning occlusion on or off changes the session configuration (no tracking reset).
+        if (occlusionChanged) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0), dispatch_get_main_queue()) {
+            view?.session?.let { if (sessionId != null) run(it, reset = false) }
+        }
+    }
+
+    /** Phase 10: the running configuration segments people for occlusion. */
+    @kotlin.concurrent.Volatile private var occlusionRunning = false
 
     override fun setCameraControls(controls: ArCameraControls) {
         val focusChanged = controls.autoFocus != this.controls.autoFocus
@@ -656,6 +675,7 @@ class ArKitEngine(private val clock: AppClock) : ArEngine {
                 featurePoints = f.rawFeaturePoints?.count?.toInt() ?: 0,
                 depthSupported = ARWorldTrackingConfiguration.supportsFrameSemantics(ARFrameSemanticSceneDepth),
                 depthActive = ARWorldTrackingConfiguration.supportsFrameSemantics(ARFrameSemanticSceneDepth),
+                occlusionActive = occlusionRunning,
                 light = LightEstimate(light != null, ambient, Vector3(ambient, ambient, ambient), LightEstimate.DEFAULT.mainLightDirection, Vector3(ambient, ambient, ambient)),
                 worldMapping = when (f.worldMappingStatus) {
                     ARWorldMappingStatus.ARWorldMappingStatusMapped -> WorldMappingStatus.MAPPED

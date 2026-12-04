@@ -124,6 +124,14 @@ class TileRenderCache(private val service: MapTileService, private val scope: Co
         }
     }
 
+    /** Phase 10 memory pressure (main thread): keep only the tiles on screen; drawing paths are rebuilt when needed. */
+    fun trimForMemory() {
+        states.keys.filter { it !in wanted && states[it] !is TileState.Loading }.forEach { states.remove(it); paths.remove(it) }
+        paths.keys.retainAll(states.keys)
+    }
+
+    val cachedTiles: Int get() = states.size
+
     fun pathsFor(tile: StyledTile): List<Pair<StyleRule, Path>> = paths.getOrPut(tile.key) {
         tile.buckets.map { (rule, parts) ->
             val p = Path()

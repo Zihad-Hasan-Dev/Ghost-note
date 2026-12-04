@@ -65,9 +65,13 @@ fun GhostObjectView(
         is Handwriting -> CanvasRender(c.renderAssetId, c.width, c.height, obj, modifier, scale)
         is Drawing -> CanvasRender(c.renderAssetId, c.width, c.height, obj, modifier, scale)
         is Photo -> {
-            val image = rememberAssetImage(c.renderAssetId, 1200)
+            val loaded = com.ghostnotes.ui.media.rememberAssetImageState(c.renderAssetId, 1200)
+            val image = loaded.image
             val aspect = image?.let { it.width.toFloat() / it.height } ?: PhotoMath.aspect(c.originalWidth, c.originalHeight, c.edit)
-            PhotoCard(image, c.edit, c.caption, obj.style, aspect, modifier, OBJECT_BASE_WIDTH, applyEdit = false, scale = scale)
+            Box(contentAlignment = Alignment.Center) {
+                PhotoCard(image, c.edit, c.caption, obj.style, aspect, modifier, OBJECT_BASE_WIDTH, applyEdit = false, scale = scale)
+                if (loaded.failed) DamagedMediaNote("This photo's file is missing or damaged", scale)
+            }
         }
         is Audio -> AudioCard(obj.title, c, obj.style, modifier, scale, audioProgress)
         is Sticker -> StickerView(
@@ -87,14 +91,30 @@ fun GhostObjectView(
 
 @Composable
 private fun CanvasRender(assetId: String, w: Int, h: Int, obj: GhostObject, modifier: Modifier, scale: Float) {
-    val image = rememberAssetImage(assetId, 1400)
+    val loaded = com.ghostnotes.ui.media.rememberAssetImageState(assetId, 1400)
+    val image = loaded.image
     Box(
         modifier.width((OBJECT_BASE_WIDTH * scale).dp).aspectRatio(w.toFloat() / h.coerceAtLeast(1)).ghostObjectStyle(obj.style, scale),
         contentAlignment = Alignment.Center,
     ) {
-        if (image == null) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-        else Image(image, contentDescription = obj.title, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        when {
+            image != null -> Image(image, contentDescription = obj.title, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+            loaded.failed -> DamagedMediaNote("This picture's file is missing or damaged", scale)
+            else -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        }
     }
+}
+
+/** Phase 10: said instead of an endless spinner or an empty frame when a media file cannot be read. */
+@Composable
+private fun DamagedMediaNote(text: String, scale: Float) {
+    androidx.compose.material3.Text(
+        "$text. Settings → Data health can check it, and a backup can restore it.",
+        style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+        color = com.ghostnotes.ui.designsystem.GhostTheme.colors.warning,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        modifier = Modifier.padding((12 * scale.coerceIn(0.4f, 1.5f)).dp),
+    )
 }
 
 /** A square thumbnail for lists. */

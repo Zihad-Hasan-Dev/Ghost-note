@@ -89,6 +89,8 @@ import kotlin.uuid.Uuid
 class ArCoreEngine(
     private val context: Context,
     private val clock: AppClock,
+    /** Phase 10: camera resolution and anti-aliasing follow the device tier. */
+    private val budget: com.ghostnotes.shared.core.PerformanceBudget = com.ghostnotes.shared.core.FixedDeviceProfile().budget,
 ) : ArEngine {
     private val log = Logger.withTag("ArCoreEngine")
     override val platform = SpatialPlatform.ARCORE
@@ -149,7 +151,8 @@ class ArCoreEngine(
         val v = GLSurfaceView(activity).apply {
             preserveEGLContextOnPause = true
             setEGLContextClientVersion(3)
-            setEGLConfigChooser(8, 8, 8, 8, 16, 0)
+            // Phase 10: 4× multisampling on devices that can afford it (smooth card and frame edges), with a fallback.
+            setEGLConfigChooser(MsaaConfigChooser(budget.msaaSamples))
             setRenderer(r)
             renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
             setWillNotDraw(false)
@@ -215,6 +218,7 @@ class ArCoreEngine(
                 else -> Unit
             }
             val s = Session(activity)
+            chooseCameraConfig(s)
             val c = buildConfig(s)
             session = s
             config = c
@@ -236,6 +240,31 @@ class ArCoreEngine(
             _status.value = ArSessionStatus.Failed("AR could not start: ${e.message ?: e::class.simpleName}")
         }
         return false
+    }
+
+    /**
+     * Phase 10: the camera configuration (see [com.ghostnotes.shared.domain.spatial.ar.CameraConfigChooser]): the
+     * depth sensor when there is one, 30 fps, an image size the device tier can process. Must run before the first
+     * resume. If anything fails, ARCore's default stays.
+     */
+    private fun chooseCameraConfig(s: Session) {
+        runCatching {
+            val filter = com.google.ar.core.CameraConfigFilter(s).setFacingDirection(com.google.ar.core.CameraConfig.FacingDirection.BACK)
+            val configs = s.getSupportedCameraConfigs(filter).ifEmpty { s.getSupportedCameraConfigs(com.google.ar.core.CameraConfigFilter(s)) }
+            val options = configs.mapIndexed { i, c ->
+                com.ghostnotes.shared.domain.spatial.ar.CameraOption(
+                    id = i,
+                    imageWidth = c.imageSize.width, imageHeight = c.imageSize.height,
+                    textureWidth = c.textureSize.width, textureHeight = c.textureSize.height,
+                    maxFps = c.fpsRange.upper,
+                    usesDepthSensor = c.depthSensorUsage == com.google.ar.core.CameraConfig.DepthSensorUsage.REQUIRE_AND_USE,
+                    backFacing = c.facingDirection == com.google.ar.core.CameraConfig.FacingDirection.BACK,
+                )
+            }
+            val pick = com.ghostnotes.shared.domain.spatial.ar.CameraConfigChooser.choose(options, budget.arCameraMaxPx) ?: return
+            s.cameraConfig = configs[pick.id]
+            log.i { "Camera config: image ${pick.imageWidth}×${pick.imageHeight}, texture ${pick.textureWidth}×${pick.textureHeight}, ≤${pick.maxFps} fps${if (pick.usesDepthSensor) ", depth sensor" else ""} (of ${options.size})" }
+        }.onFailure { log.w(it) { "Camera config could not be chosen; using ARCore's default" } }
     }
 
     private fun buildConfig(s: Session): Config {
@@ -525,6 +554,7 @@ class ArCoreEngine(
             featurePoints = points,
             depthSupported = s.isDepthModeSupported(Config.DepthMode.AUTOMATIC),
             depthActive = config?.depthMode == Config.DepthMode.AUTOMATIC,
+            occlusionActive = renderer?.occlusionActive == true,
             light = renderer?.currentLight ?: _frame.value.light,
             framesPerSecond = fps,
             timestampNanos = frame.timestamp,
@@ -577,4 +607,41 @@ internal fun TrackingState.toQuality() = when (this) {
     TrackingState.TRACKING -> TrackingQuality.NORMAL
     TrackingState.PAUSED -> TrackingQuality.LIMITED
     TrackingState.STOPPED -> TrackingQuality.NONE
+}
+
+/**
+ * Phase 10: an RGBA8888 + 16-bit depth OpenGL ES 3 surface with [samples]× multisampling when the GPU offers it,
+ * and the same surface without multisampling otherwise.
+ */
+internal class MsaaConfigChooser(private val samples: Int) : GLSurfaceView.EGLConfigChooser {
+    override fun chooseConfig(egl: javax.microedition.khronos.egl.EGL10, display: javax.microedition.khronos.egl.EGLDisplay): javax.microedition.khronos.egl.EGLConfig {
+        if (samples > 1) find(egl, display, samples)?.let { return it }
+        return find(egl, display, 0) ?: error("No OpenGL ES 3 RGBA8888 surface on this device")
+    }
+
+    private fun find(egl: javax.microedition.khronos.egl.EGL10, display: javax.microedition.khronos.egl.EGLDisplay, samples: Int): javax.microedition.khronos.egl.EGLConfig? {
+        val base = intArrayOf(
+            javax.microedition.khronos.egl.EGL10.EGL_RED_SIZE, 8, javax.microedition.khronos.egl.EGL10.EGL_GREEN_SIZE, 8,
+            javax.microedition.khronos.egl.EGL10.EGL_BLUE_SIZE, 8, javax.microedition.khronos.egl.EGL10.EGL_ALPHA_SIZE, 8,
+            javax.microedition.khronos.egl.EGL10.EGL_DEPTH_SIZE, 16, javax.microedition.khronos.egl.EGL10.EGL_STENCIL_SIZE, 0,
+            javax.microedition.khronos.egl.EGL10.EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
+        )
+        val attribs = if (samples > 1) base + intArrayOf(javax.microedition.khronos.egl.EGL10.EGL_SAMPLE_BUFFERS, 1, javax.microedition.khronos.egl.EGL10.EGL_SAMPLES, samples, javax.microedition.khronos.egl.EGL10.EGL_NONE)
+        else base + intArrayOf(javax.microedition.khronos.egl.EGL10.EGL_NONE)
+        val count = IntArray(1)
+        if (!egl.eglChooseConfig(display, attribs, null, 0, count) || count[0] <= 0) return null
+        val configs = arrayOfNulls<javax.microedition.khronos.egl.EGLConfig>(count[0])
+        if (!egl.eglChooseConfig(display, attribs, configs, count[0], count)) return null
+        // eglChooseConfig returns "at least" matches: take the first with exactly 8 bits per channel.
+        val value = IntArray(1)
+        fun attr(c: javax.microedition.khronos.egl.EGLConfig, a: Int) = if (egl.eglGetConfigAttrib(display, c, a, value)) value[0] else -1
+        return configs.filterNotNull().firstOrNull { c ->
+            attr(c, javax.microedition.khronos.egl.EGL10.EGL_RED_SIZE) == 8 && attr(c, javax.microedition.khronos.egl.EGL10.EGL_GREEN_SIZE) == 8 &&
+                attr(c, javax.microedition.khronos.egl.EGL10.EGL_BLUE_SIZE) == 8 && attr(c, javax.microedition.khronos.egl.EGL10.EGL_ALPHA_SIZE) == 8
+        }.also { if (it != null) Logger.withTag("ArCoreEngine").i { "GL surface: ${if (samples > 1) "${samples}× MSAA" else "no MSAA"}" } }
+    }
+
+    private companion object {
+        const val EGL_OPENGL_ES3_BIT = 0x40
+    }
 }

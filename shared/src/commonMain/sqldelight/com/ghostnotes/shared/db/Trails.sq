@@ -27,6 +27,9 @@ CREATE TABLE trail_stop (
 );
 
 CREATE INDEX trail_stop_trail ON trail_stop(trail_id, position);
+-- Schema v8 (7.sqm): foreign keys used by ON DELETE and by the object lookup.
+CREATE INDEX trail_stop_object ON trail_stop(object_id);
+CREATE INDEX trail_stop_place ON trail_stop(place_id);
 
 CREATE TABLE trail_run (
     id TEXT NOT NULL PRIMARY KEY,
@@ -52,6 +55,9 @@ CREATE TABLE trail_checkin (
     attempts INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (run_id, stop_id)
 );
+
+-- Schema v8 (7.sqm).
+CREATE INDEX trail_checkin_stop ON trail_checkin(stop_id);
 
 selectTrails:
 SELECT * FROM ghost_trail ORDER BY updated_at DESC;

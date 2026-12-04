@@ -77,7 +77,7 @@ class ArSessionCoordinator(
     private val engine: ArEngine,
     private val media: MediaRepository,
     private val clock: AppClock,
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
 ) : SpatialTrackingEngine {
     private val log = Logger.withTag("ArCoordinator")
     private val mutex = Mutex()
@@ -111,6 +111,9 @@ class ArSessionCoordinator(
     private var restoredMapAssetId: String? = null
     private var sessionId: String? = null
     private val pendingMapPlacements = HashMap<String, Placement>()
+    /** Phase 10: a reference sighting must be steady before a ghost is locked to it. */
+    private val stabilizer = SightingStabilizer()
+    private var settleJob: kotlinx.coroutines.Job? = null
 
     init {
         scope.launch {
@@ -141,6 +144,7 @@ class ArSessionCoordinator(
         installedTargetKeys = emptySet()
         restoredMapAssetId = null
         pendingMapPlacements.clear()
+        stabilizer.clear()
         _searchVersion.update { it + 1 }
     }
 
@@ -264,10 +268,13 @@ class ArSessionCoordinator(
                     }
                     continue
                 }
-                if (!sighting.fullTracking) continue
-                val objectWorld = ReferencePatch.objectFromSighting(sighting.pose, t.reference.objectInReference)
+                if (!sighting.fullTracking) { stabilizer.forget(key); continue }
+                // Phase 10: lock to the average of a few steady sightings, not the first (least accurate) one.
+                val steady = stabilizer.add(key, sighting.pose) ?: continue
+                stabilizer.forget(key)
+                val objectWorld = ReferencePatch.objectFromSighting(steady, t.reference.objectInReference)
                 val anchorKey = engine.createAnchorAt(objectWorld, "ghost:$pid") ?: continue
-                val refAnchor = engine.createAnchorAt(sighting.pose, "ref:$key")
+                val refAnchor = engine.createAnchorAt(steady, "ref:$key")
                 val transform = (t.placement.localTransform ?: SpatialTransform()).copy(pose = Pose())
                 newLocks += SpatialLock(
                     placementId = pid,
@@ -286,6 +293,25 @@ class ArSessionCoordinator(
             }
         }
         newLocks.forEach { log.i { "Relocalized ${it.placementId} from a reference image (confidence ${it.confidence.score})" } }
+        scheduleSettle()
+    }
+
+    /**
+     * Platforms report a sighting again only when it changes. While one is waiting to settle, it is offered again
+     * every [SETTLE_TICK_MS], so a perfectly still image also gets locked. Stops when nothing is waiting.
+     */
+    private fun scheduleSettle() {
+        if (stabilizer.pending.isEmpty() || settleJob?.isActive == true) return
+        settleJob = scope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(SETTLE_TICK_MS)
+                val current = engine.sightings.value
+                val waiting = mutex.withLock { stabilizer.pending.filter { k -> current[k]?.fullTracking == true && k in targets } }
+                if (waiting.isEmpty()) { mutex.withLock { stabilizer.clear() }; break }
+                onSightings(current.filterKeys { it in waiting })
+                if (mutex.withLock { stabilizer.pending.isEmpty() }) break
+            }
+        }
     }
 
     private suspend fun onRestoredAnchors(restored: Map<String, String>) {
@@ -370,5 +396,7 @@ class ArSessionCoordinator(
         /** ARCore tracks at most 20 images at once; ARKit recommends a similar limit for detection images. */
         const val MAX_TARGETS = 20
         const val SEARCH_TIMEOUT_MS = 20_000L
+        /** Phase 10: how often a waiting sighting is offered again to the stabilizer. */
+        const val SETTLE_TICK_MS = 150L
     }
 }

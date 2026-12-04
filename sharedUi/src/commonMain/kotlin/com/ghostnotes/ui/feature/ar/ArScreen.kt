@@ -160,13 +160,32 @@ fun ArScreen(
     var safeBottom by remember { mutableStateOf(Float.MAX_VALUE) }
     val hits = remember { OverlayHits() }
     var gestureOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    // Phase 10: the camera, tracking and GPU are the biggest battery cost; after a few minutes without a touch the
+    // AR view pauses itself (the session and its anchors are kept for two minutes, so resuming is instant).
+    val idleClock = remember { kotlin.time.TimeSource.Monotonic }
+    var lastTouch by remember { mutableStateOf(idleClock.markNow()) }
+    var idlePaused by remember { mutableStateOf(false) }
+    val placingNow = mode is ArMode.Placing
+    LaunchedEffect(placingNow, idlePaused) {
+        if (idlePaused) return@LaunchedEffect
+        lastTouch = idleClock.markNow()
+        while (true) {
+            kotlinx.coroutines.delay(10_000)
+            val idleMs = lastTouch.elapsedNow().inWholeMilliseconds
+            if (com.ghostnotes.shared.domain.spatial.ar.ArIdlePolicy.shouldPause(0L, idleMs, placingNow)) { idlePaused = true; break }
+        }
+    }
 
     LaunchedEffect(Unit) {
         if (camera == PermissionStatus.NOT_DETERMINED) vm.requestCamera()
     }
+    val haptics = com.ghostnotes.ui.designsystem.rememberGhostHaptics()
     LaunchedEffect(message) {
+        // Phase 10: a confirmation (placed, saved, found) and a refusal feel different.
+        message?.let { if (it.isError) haptics.reject() else haptics.success() }
         if (message != null && message?.isError == false) { kotlinx.coroutines.delay(5_000); vm.clearMessage() }
     }
+    LaunchedEffect(selectedId) { if (selectedId != null) haptics.pickUp() }
 
     // Only a ghost the session knows exactly can be selected; if it is lost (new session, tracking), the panel closes.
     val selected = nearby.firstOrNull { it.placement.id == selectedId && it.status is LiveStatus.Locked && it.visible }
@@ -174,8 +193,24 @@ fun ArScreen(
     val overlay = rememberExploreOverlay(vm.engine, ghosts, heading, prefs)
     val animate = prefs.animate
 
-    Box(Modifier.fillMaxSize().background(Color.Black).testTag("ar_screen")) {
-        if (camera.isGranted) {
+    Box(
+        Modifier.fillMaxSize().background(Color.Black).testTag("ar_screen")
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) { awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial); lastTouch = idleClock.markNow() }
+                }
+            },
+    ) {
+        if (camera.isGranted && idlePaused) {
+            // Leaving the viewport out of the composition pauses the AR session (see ArViewport).
+            Box(Modifier.align(Alignment.Center).padding(24.dp).widthIn(max = 420.dp)) {
+                GatePanel(
+                    "AR paused to save battery",
+                    "Nothing was touched for a few minutes, so the camera and tracking stopped. Your ghosts stay where they are.",
+                    "Resume AR",
+                ) { idlePaused = false }
+            }
+        } else if (camera.isGranted) {
             ArViewport(vm.engine, Modifier.fillMaxSize())
             GestureLayer(
                 Modifier.fillMaxSize().onSizeChanged { vm.onViewportSize(it.width, it.height) }
@@ -374,6 +409,7 @@ fun ArScreen(
             onToggleFocus = vm::toggleAutoFocus,
             onRestartTracking = { showSettings = false; vm.restartTracking() },
             onDismiss = { showSettings = false },
+            frame = frame,
         )
     }
 

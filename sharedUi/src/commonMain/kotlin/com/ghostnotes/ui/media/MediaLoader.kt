@@ -8,35 +8,71 @@ import com.ghostnotes.shared.core.AppError
 import com.ghostnotes.shared.core.AppException
 import com.ghostnotes.shared.core.AppResult
 import com.ghostnotes.shared.core.DispatcherProvider
+import com.ghostnotes.shared.core.MemoryPressure
+import com.ghostnotes.shared.core.SizedLruCache
+import com.ghostnotes.shared.core.TrimLevel
 import com.ghostnotes.shared.core.appCatching
 import com.ghostnotes.shared.core.getOrThrow
 import com.ghostnotes.shared.data.GhostJson
 import com.ghostnotes.shared.domain.model.DrawingDocument
 import com.ghostnotes.shared.domain.repository.MediaRepository
 import com.ghostnotes.ui.platform.ImageCodec
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 
 /**
- * Loads media for display: decoded bitmaps (downsampled to the size they are shown at, and kept in a
- * small in-memory LRU cache so scrolling the library does not decode the same files repeatedly) and
- * drawing documents for editing. Files are only read from the app's private storage.
+ * Loads media for display: decoded bitmaps (downsampled to the size they are shown at) and drawing documents for
+ * editing. Files are only read from the app's private storage.
+ *
+ * Phase 10: the bitmap cache is bounded by memory (bytes, sized for the device), not by a count, so a library of
+ * large photos cannot run the app out of memory; two screens asking for the same picture at once share one decode;
+ * and the cache shrinks or empties when the system is short of memory.
  */
-class MediaLoader(private val media: MediaRepository, private val dispatchers: DispatcherProvider) {
+class MediaLoader(
+    private val media: MediaRepository,
+    private val dispatchers: DispatcherProvider,
+    cacheBytes: Long = DEFAULT_CACHE_BYTES,
+    pressure: MemoryPressure? = null,
+) {
     private val mutex = Mutex()
-    private val cache = LinkedHashMap<String, ImageBitmap>()
+    private val cache = SizedLruCache<String, ImageBitmap>(cacheBytes) { it.width.toLong() * it.height * 4 }
+    private val inFlight = HashMap<String, CompletableDeferred<ImageBitmap?>>()
+    /** A trim that arrived while a decode held the lock; applied when the lock is next taken. */
+    @kotlin.concurrent.Volatile private var pendingTrim: TrimLevel? = null
+
+    init {
+        pressure?.register("images") { level -> trim(level) }
+    }
+
+    /** Bytes of decoded pixels held right now (diagnostics and tests). */
+    val cachedBytes: Long get() = cache.size
+    val cachedCount: Int get() = cache.count
 
     suspend fun image(assetId: String, maxDimension: Int): ImageBitmap? {
         val key = "$assetId@$maxDimension"
-        mutex.withLock { cache.remove(key)?.let { cache[key] = it; return it } }
-        val bytes = bytes(assetId).getOrNull() ?: return null
-        val decoded = withContext(dispatchers.default) { ImageCodec.decode(bytes, maxDimension) } ?: return null
-        mutex.withLock {
-            cache[key] = decoded
-            while (cache.size > MAX_ENTRIES) cache.remove(cache.keys.first())
+        val (owner, deferred) = mutex.withLock {
+            cache[key]?.let { return it }
+            inFlight[key]?.let { return@withLock false to it }
+            true to CompletableDeferred<ImageBitmap?>().also { inFlight[key] = it }
         }
+        if (!owner) return deferred.await()
+        val decoded = try {
+            val bytes = bytes(assetId).getOrNull()
+            bytes?.let { withContext(dispatchers.default) { ImageCodec.decode(it, maxDimension) } }
+        } catch (e: Throwable) {
+            mutex.withLock { inFlight.remove(key) }
+            deferred.completeExceptionally(e)
+            throw e
+        }
+        mutex.withLock {
+            inFlight.remove(key)
+            if (decoded != null) cache.put(key, decoded)
+            pendingTrim?.let { pendingTrim = null; cache.trim(it) }
+        }
+        deferred.complete(decoded)
         return decoded
     }
 
@@ -57,8 +93,17 @@ class MediaLoader(private val media: MediaRepository, private val dispatchers: D
         media.absolutePath(media.get(assetId).getOrThrow())
     }
 
+    /** Called from the main thread by [MemoryPressure]; never waits for a decode. */
+    fun trim(level: TrimLevel) {
+        if (mutex.tryLock()) {
+            try { cache.trim(level) } finally { mutex.unlock() }
+        } else {
+            pendingTrim = level
+        }
+    }
+
     companion object {
-        const val MAX_ENTRIES = 48
+        const val DEFAULT_CACHE_BYTES = 64L * 1_048_576
     }
 }
 
@@ -70,4 +115,17 @@ fun rememberAssetImage(assetId: String?, maxDimension: Int): ImageBitmap? {
         value = assetId?.let { loader.image(it, maxDimension) }
     }
     return image
+}
+
+/** Phase 10: a picture being loaded, loaded, or one whose file is missing or damaged (so the UI can say so instead of spinning). */
+class AssetImageState(val image: ImageBitmap?, val failed: Boolean)
+
+@Composable
+fun rememberAssetImageState(assetId: String?, maxDimension: Int): AssetImageState {
+    val loader = koinInject<MediaLoader>()
+    val state by produceState(AssetImageState(null, false), assetId, maxDimension) {
+        val img = assetId?.let { loader.image(it, maxDimension) }
+        value = AssetImageState(img, failed = assetId != null && img == null)
+    }
+    return state
 }

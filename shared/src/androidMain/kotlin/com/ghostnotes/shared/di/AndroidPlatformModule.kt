@@ -35,14 +35,14 @@ val androidPlatformModule = module {
     single<SqlDriverFactory> { AndroidSqlDriverFactory(androidContext(), java.io.File(get<AppDirectories>().root.toString(), "backups")) }
     single<com.ghostnotes.shared.data.backup.DatabaseFileOpener> { com.ghostnotes.shared.platform.AndroidDatabaseFileOpener(androidContext()) }
     single { androidAppInfo(androidContext()) }
-    single<LocationProvider> { AndroidLocationProvider(androidContext()) }
+    single<LocationProvider> { AndroidLocationProvider(androidContext(), getOrNull()) }
     single { AndroidPermissionController(androidContext()) } bind PermissionController::class
     single<SecureStore> { AndroidSecureStore(androidContext()) }
     single<SpatialCapabilityChecker> { ArCoreCapabilityChecker(androidContext()) }
     single { AndroidMediaServices(androidContext()) } binds arrayOf(MediaPicker::class, FileExporter::class, com.ghostnotes.shared.platform.FilePicker::class)
     single<AudioRecorder> { AndroidAudioRecorder(androidContext()) }
     single { AudioPlayerFactory { AndroidAudioPlayer() } }
-    single { ArCoreEngine(androidContext(), get()) } bind ArEngine::class
+    single { ArCoreEngine(androidContext(), get(), get<com.ghostnotes.shared.core.DeviceProfile>().budget) } bind ArEngine::class
     single<HeadingProvider> { AndroidHeadingProvider(androidContext()) }
     // Phase 9: biometrics bound to Keystore keys, and online/offline state.
     single { com.ghostnotes.shared.platform.AndroidBiometrics(androidContext()) } bind com.ghostnotes.shared.platform.BiometricAuthenticator::class
@@ -50,6 +50,9 @@ val androidPlatformModule = module {
     single<com.ghostnotes.shared.platform.LocalNotifier> { com.ghostnotes.shared.platform.AndroidLocalNotifier(androidContext()) }
     single<com.ghostnotes.shared.platform.HttpClient> { com.ghostnotes.shared.platform.AndroidHttpClient() }
     single<com.ghostnotes.shared.platform.ExternalNavigator> { com.ghostnotes.shared.platform.AndroidExternalNavigator(androidContext()) }
+    // Phase 10: device tier (cache sizes, 3D detail, AR camera) and battery saver.
+    single<com.ghostnotes.shared.core.DeviceProfile> { com.ghostnotes.shared.platform.AndroidDeviceProfile(androidContext()) }
+    single<com.ghostnotes.shared.core.PowerMonitor> { com.ghostnotes.shared.platform.AndroidPowerMonitor(androidContext()) }
 }
 
 /** Saves uncaught exceptions to disk, then hands them to the default handler (which ends the process). */

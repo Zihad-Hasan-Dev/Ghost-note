@@ -144,4 +144,10 @@ object ModelMeshes {
     }
 
     private fun trim() { while (cache.size > 24) cache.remove(cache.keys.first()) }
+
+    /** Phase 10 memory pressure (main thread, like every other use of the cache). */
+    fun trim(level: com.ghostnotes.shared.core.TrimLevel) {
+        if (level == com.ghostnotes.shared.core.TrimLevel.BACKGROUND) return
+        cache.clear()
+    }
 }

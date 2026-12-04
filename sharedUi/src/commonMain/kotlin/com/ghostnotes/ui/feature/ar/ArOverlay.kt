@@ -389,6 +389,8 @@ fun ArSettingsSheet(
     onToggleFocus: () -> Unit,
     onRestartTracking: () -> Unit,
     onDismiss: () -> Unit,
+    /** Phase 10: what the AR engine is doing now (frame rate, depth, occlusion). */
+    frame: com.ghostnotes.shared.domain.spatial.ar.ArFrameInfo? = null,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(
@@ -408,6 +410,7 @@ fun ArSettingsSheet(
                 if (settings.reduceMotion) "Off while “Reduce motion” is on in Settings" else "Gentle hover, entrances and moving waveforms",
                 settings.arAnimations,
             ) { v -> onUpdate { it.copy(arAnimations = v) } }
+            ToggleRow("Hide behind real objects", OCCLUSION_HELP, settings.arOcclusion) { v -> onUpdate { it.copy(arOcclusion = v) } }
             ToggleRow("Show detected surfaces", "A faint grid on the floors, tables and walls AR has found", settings.arShowPlanes) { v -> onUpdate { it.copy(arShowPlanes = v) } }
             ToggleRow("Show tracking points", "The points AR is following. Few points means tracking is weak here", settings.arShowFeaturePoints) { v -> onUpdate { it.copy(arShowFeaturePoints = v) } }
 
@@ -442,6 +445,7 @@ fun ArSettingsSheet(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (frame != null) Text(arStatusLine(frame, settings.arOcclusion), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             SecondaryButton("Restart tracking", onRestartTracking, Modifier.fillMaxWidth())
             Text(
                 "Starts motion tracking again from scratch. Use it if ghosts drift or the view seems off. Every ghost is then looked for again.",
@@ -466,4 +470,24 @@ fun CameraControlButton(icon: androidx.compose.ui.graphics.vector.ImageVector, d
             Icon(icon, contentDescription = null, tint = if (active) GhostPalette.Accent else Color.White, modifier = Modifier.size(20.dp))
         }
     }
+}
+
+/** Phase 10: what occlusion does, and where it works. */
+internal const val OCCLUSION_HELP = "Parts of a ghost behind a real wall, chair or person are hidden, on devices that measure depth (people only on iPhone and iPad)"
+
+/** Phase 10: frame rate, depth and occlusion in one line (also what the device checklist in docs/QA.md reads). */
+internal fun arStatusLine(f: com.ghostnotes.shared.domain.spatial.ar.ArFrameInfo, occlusionOn: Boolean): String {
+    val fps = "${f.framesPerSecond.roundToInt()} fps"
+    val depth = when {
+        f.depthActive -> "depth on"
+        f.depthSupported -> "depth available"
+        else -> "no depth on this device"
+    }
+    val occlusion = when {
+        !occlusionOn -> "hiding behind real objects is off"
+        f.occlusionActive -> "hiding behind real objects"
+        f.depthActive -> "hiding behind real objects once depth is ready (move the phone a little)"
+        else -> "cannot hide ghosts behind real objects here"
+    }
+    return "Now: $fps · $depth · $occlusion"
 }

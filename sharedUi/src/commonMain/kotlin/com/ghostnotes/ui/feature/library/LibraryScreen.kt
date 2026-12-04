@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -201,7 +202,9 @@ private fun LibraryLayout(vm: LibraryViewModel, nav: LibraryNav, onBack: (() -> 
 @Composable
 private fun LibraryHeader(vm: LibraryViewModel, state: LibraryUi, topLevel: Boolean, onBack: (() -> Unit)?) {
     Row(
-        Modifier.fillMaxWidth().padding(start = if (onBack != null) 4.dp else GhostTheme.spacing.page, end = 8.dp, top = if (onBack != null) 4.dp else GhostTheme.spacing.xl, bottom = 4.dp),
+        // Phase 10: on tablets the header lines up with the list's readable column instead of the screen edges.
+        Modifier.fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = GhostTheme.spacing.maxContentWidth).fillMaxWidth()
+            .padding(start = if (onBack != null) 4.dp else GhostTheme.spacing.page, end = 8.dp, top = if (onBack != null) 4.dp else GhostTheme.spacing.xl, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) IconButton(onClick = onBack) { Icon(GhostIcons.Back, contentDescription = "Back") }
@@ -424,7 +427,7 @@ private fun ControlsRow(state: LibraryUi, onPanel: (Panel) -> Unit) {
             Text(if (f == 0) "Filter" else "Filter ($f)")
         }
         Spacer(Modifier.weight(1f))
-        Text(LibraryText.ghosts(state.hits.size), style = MaterialTheme.typography.labelMedium, color = GhostTheme.colors.textTertiary)
+        Text(LibraryText.ghosts(state.hits.size), style = MaterialTheme.typography.labelMedium, color = GhostTheme.colors.textTertiary, maxLines = 1, softWrap = false)
         if (ownOrder) Unit
     }
 }

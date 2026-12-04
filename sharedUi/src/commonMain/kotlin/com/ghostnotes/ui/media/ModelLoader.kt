@@ -21,9 +21,23 @@ import org.koin.compose.koinInject
  * Loads models from the 3D model library ready to draw: parses the file, decodes its textures (the platform image
  * codec) and bakes colours per corner. Kept in a small cache, because parsing a large model takes a moment.
  */
-class ModelLoader(private val models: ModelAssetRepository, private val dispatchers: DispatcherProvider) {
+class ModelLoader(
+    private val models: ModelAssetRepository,
+    private val dispatchers: DispatcherProvider,
+    /** Phase 10: triangles and cache size for this device. */
+    private val budget: com.ghostnotes.shared.core.PerformanceBudget = com.ghostnotes.shared.core.FixedDeviceProfile().budget,
+    pressure: com.ghostnotes.shared.core.MemoryPressure? = null,
+) {
     private val mutex = Mutex()
     private val cache = LinkedHashMap<String, BakedModel>()
+
+    init {
+        pressure?.register("models") { level ->
+            if (level != com.ghostnotes.shared.core.TrimLevel.BACKGROUND && mutex.tryLock()) {
+                try { cache.clear() } finally { mutex.unlock() }
+            }
+        }
+    }
 
     suspend fun baked(modelId: String): AppResult<BakedModel> {
         mutex.withLock { cache.remove(modelId)?.let { cache[modelId] = it; return AppResult.Ok(it) } }
@@ -48,7 +62,8 @@ class ModelLoader(private val models: ModelAssetRepository, private val dispatch
                     val p = px[y * w + x]
                     floatArrayOf(((p ushr 16) and 0xFF) / 255f, ((p ushr 8) and 0xFF) / 255f, (p and 0xFF) / 255f)
                 }
-                ModelBaker.bake(parsed, sampler)
+                // Phase 10: a level of detail the device can draw every frame (the file keeps every triangle).
+                com.ghostnotes.shared.domain.model3d.MeshSimplifier.simplify(ModelBaker.bake(parsed, sampler), budget.modelTriangles)
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -57,13 +72,12 @@ class ModelLoader(private val models: ModelAssetRepository, private val dispatch
         }
         mutex.withLock {
             cache[modelId] = baked
-            while (cache.size > MAX_ENTRIES) cache.remove(cache.keys.first())
+            while (cache.size > budget.modelCacheEntries) cache.remove(cache.keys.first())
         }
         return AppResult.Ok(baked)
     }
 
     companion object {
-        const val MAX_ENTRIES = 6
         const val TEXTURE_MAX = 1024
     }
 }

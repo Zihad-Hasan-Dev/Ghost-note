@@ -133,6 +133,8 @@ fun AppLockGate(content: @Composable () -> Unit) {
 @Composable
 private fun LockScreen(vm: LockViewModel, state: LockState.Locked) {
     val message by vm.message.collectAsStateWithLifecycle()
+    val haptics = com.ghostnotes.ui.designsystem.rememberGhostHaptics()
+    LaunchedEffect(message) { if (message != null) haptics.reject() }
     val checking by vm.checking.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     var pin by remember { mutableStateOf("") }

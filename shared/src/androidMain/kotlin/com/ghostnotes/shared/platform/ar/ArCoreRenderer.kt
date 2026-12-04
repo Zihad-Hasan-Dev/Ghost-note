@@ -61,6 +61,17 @@ internal class ArCoreRenderer(private val engine: ArCoreEngine, private val acti
 
     @Volatile var currentLight: LightEstimate = LightEstimate.DEFAULT
         private set
+    private var lastLightAt = 0L
+
+    /** Phase 10: true while this frame hides ghosts behind real surfaces (a recent depth image is bound). */
+    @Volatile var occlusionActive: Boolean = false
+        private set
+    private var depthTexture = 0
+    private var depthTimestamp = 0L
+    private var depthUploadedAt = 0L
+    private val depthUv = FloatArray(8)
+    private var lastDepthError = 0L
+    private var maxAnisotropy = 0f
 
     private var width = 1
     private var height = 1
@@ -134,6 +145,26 @@ internal class ArCoreRenderer(private val engine: ArCoreEngine, private val acti
         GLES30.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
         GLES30.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
 
+        // Phase 10: the depth image (two bytes per pixel → RG8, decoded in the shaders). Nearest filtering: blending
+        // the two bytes of neighbouring pixels would produce nonsense distances at edges.
+        val dIds = IntArray(1)
+        GLES30.glGenTextures(1, dIds, 0)
+        depthTexture = dIds[0]
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, depthTexture)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
+        GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RG8, 1, 1, 0, GLES30.GL_RG, GLES30.GL_UNSIGNED_BYTE, ByteBuffer.allocateDirect(2))
+        depthTimestamp = 0L
+        depthUploadedAt = 0L
+        occlusionActive = false
+        // Phase 10: anisotropic filtering keeps cards seen at a slant sharp, where the GPU supports it.
+        maxAnisotropy = if (GLES30.glGetString(GLES30.GL_EXTENSIONS)?.contains("GL_EXT_texture_filter_anisotropic") == true) {
+            FloatArray(1).also { GLES30.glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, it, 0) }[0].coerceIn(0f, 8f)
+        } else 0f
+
         background = Program(Shaders.BACKGROUND_VS, Shaders.BACKGROUND_FS)
         planeProgram = Program(Shaders.PLANE_VS, Shaders.PLANE_FS)
         pointProgram = Program(Shaders.POINT_VS, Shaders.POINT_FS)
@@ -202,6 +233,7 @@ internal class ArCoreRenderer(private val engine: ArCoreEngine, private val acti
         if (camera.trackingState != TrackingState.TRACKING) return
 
         updateLight(frame)
+        updateDepth(frame)
         val viewProj = cameraView.viewProjection
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
@@ -246,7 +278,7 @@ internal class ArCoreRenderer(private val engine: ArCoreEngine, private val acti
     private fun updateLight(frame: Frame) {
         val le = frame.lightEstimate
         if (le.state != com.google.ar.core.LightEstimate.State.VALID) return
-        currentLight = if (engine.config?.lightEstimationMode == Config.LightEstimationMode.ENVIRONMENTAL_HDR) {
+        val raw = if (engine.config?.lightEstimationMode == Config.LightEstimationMode.ENVIRONMENTAL_HDR) {
             val dir = le.environmentalHdrMainLightDirection
             val intensity = le.environmentalHdrMainLightIntensity
             val sh = le.environmentalHdrAmbientSphericalHarmonics
@@ -264,6 +296,60 @@ internal class ArCoreRenderer(private val engine: ArCoreEngine, private val acti
             val cc = FloatArray(4).also { le.getColorCorrection(it, 0) }
             LightEstimate(true, p, Vector3(cc[0] * p, cc[1] * p, cc[2] * p), LightEstimate.DEFAULT.mainLightDirection, Vector3(p, p, p))
         }
+        // Phase 10: follow the estimate smoothly instead of flickering with auto-exposure.
+        val t = SystemClock.uptimeMillis()
+        currentLight = com.ghostnotes.shared.domain.spatial.ar.LightSmoother.step(currentLight, raw, if (lastLightAt == 0L) 0f else (t - lastLightAt).toFloat())
+        lastLightAt = t
+    }
+
+    /**
+     * Phase 10 occlusion: uploads the newest ARCore depth image (16-bit millimetres) when occlusion is on and depth
+     * is running. A depth image older than [DEPTH_MAX_AGE_MS] is not used (ghosts are shown rather than wrongly hidden).
+     */
+    private fun updateDepth(frame: Frame) {
+        val wanted = engine.options.occlusion && engine.config?.depthMode == Config.DepthMode.AUTOMATIC
+        if (!wanted) { occlusionActive = false; return }
+        try {
+            frame.acquireDepthImage16Bits().use { img ->
+                if (img.timestamp != depthTimestamp) {
+                    val plane = img.planes[0]
+                    val buf = plane.buffer
+                    buf.position(0)
+                    GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+                    GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, depthTexture)
+                    GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
+                    GLES30.glPixelStorei(GLES30.GL_UNPACK_ROW_LENGTH, plane.rowStride / plane.pixelStride)
+                    GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RG8, img.width, img.height, 0, GLES30.GL_RG, GLES30.GL_UNSIGNED_BYTE, buf)
+                    GLES30.glPixelStorei(GLES30.GL_UNPACK_ROW_LENGTH, 0)
+                    GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+                    depthTimestamp = img.timestamp
+                    depthUploadedAt = SystemClock.uptimeMillis()
+                }
+            }
+        } catch (e: com.google.ar.core.exceptions.NotYetAvailableException) {
+            // Depth needs a moment of movement after the session starts.
+        } catch (t: Throwable) {
+            val now = SystemClock.uptimeMillis()
+            if (now - lastDepthError > 5_000) { lastDepthError = now; log.w(t) { "Depth image unavailable; occlusion paused" } }
+        }
+        occlusionActive = depthUploadedAt != 0L && SystemClock.uptimeMillis() - depthUploadedAt <= DEPTH_MAX_AGE_MS
+        // The depth image covers the camera image, like the background texture: same corner coordinates.
+        cameraUv.position(0)
+        cameraUv.get(depthUv)
+        cameraUv.position(0)
+    }
+
+    /** Binds the depth texture (unit 1) and the occlusion uniforms of [p], which must be in use. */
+    private fun bindOcclusion(p: Program) {
+        GLES30.glUniform1f(p.u("u_Occlusion"), if (occlusionActive) 1f else 0f)
+        if (!occlusionActive) return
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, depthTexture)
+        GLES30.glUniform1i(p.u("u_Depth"), 1)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glUniform2f(p.u("u_Viewport"), width.toFloat(), height.toFloat())
+        GLES30.glUniform2fv(p.u("u_DepthUv"), 4, depthUv, 0)
+        GLES30.glUniform2f(p.u("u_NearFar"), NEAR, FAR)
     }
 
     // ───────────── Surfaces and points ─────────────
@@ -414,6 +500,7 @@ internal class ArCoreRenderer(private val engine: ArCoreEngine, private val acti
             Mat4.multiply(base, Mat4.multiply(Mat4.translation(0f, yCenter, -0.003f), Mat4.scale(v.widthM + 2 * m, v.heightM + 2 * m, 1f), tmp2), tmp)
             Mat4.multiply(viewProj, tmp, mvp)
             haloProgram.use()
+            bindOcclusion(haloProgram)
             GLES30.glUniformMatrix4fv(haloProgram.u("u_Mvp"), 1, false, mvp, 0)
             GLES30.glUniform4f(haloProgram.u("u_Color"), glow[0], glow[1], glow[2], glow[3])
             GLES30.glUniform2f(haloProgram.u("u_Inner"), v.widthM / (v.widthM + 2 * m), v.heightM / (v.heightM + 2 * m))
@@ -423,6 +510,7 @@ internal class ArCoreRenderer(private val engine: ArCoreEngine, private val acti
         Mat4.multiply(base, Mat4.multiply(Mat4.translation(0f, yCenter, 0f), Mat4.scale(v.widthM, v.heightM, 1f), tmp2), tmp)
         Mat4.multiply(viewProj, tmp, mvp)
         cardProgram.use()
+        bindOcclusion(cardProgram)
         GLES30.glUniformMatrix4fv(cardProgram.u("u_Mvp"), 1, false, mvp, 0)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex)
@@ -527,6 +615,7 @@ internal class ArCoreRenderer(private val engine: ArCoreEngine, private val acti
         val (vbo, count) = meshVbo(mesh)
         val normal = normalMatrix(model)
         solidProgram.use()
+        bindOcclusion(solidProgram)
         GLES30.glUniformMatrix4fv(solidProgram.u("u_Model"), 1, false, model, 0)
         GLES30.glUniformMatrix4fv(solidProgram.u("u_ViewProj"), 1, false, viewProj, 0)
         GLES30.glUniformMatrix3fv(solidProgram.u("u_NormalMat"), 1, false, normal, 0)
@@ -616,6 +705,7 @@ internal class ArCoreRenderer(private val engine: ArCoreEngine, private val acti
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        if (maxAnisotropy > 1f) GLES30.glTexParameterf(GLES30.GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, minOf(4f, maxAnisotropy))
         GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
         return ids[0]
     }
@@ -684,6 +774,9 @@ internal class ArCoreRenderer(private val engine: ArCoreEngine, private val acti
     private companion object {
         const val NEAR = 0.05f
         const val FAR = 100f
+        const val DEPTH_MAX_AGE_MS = 500L
+        const val GL_TEXTURE_MAX_ANISOTROPY_EXT = 0x84FE
+        const val GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT = 0x84FF
         const val MARGIN = 0.025f
         const val REAPPEAR_AFTER_MS = 2_000L
         const val FRAME_DEPTH = 0.018f
@@ -795,36 +888,66 @@ void main() {
 }
 """
 
+    /**
+     * Phase 10 depth occlusion, shared by the ghost shaders. Mirrors `DepthOcclusion` in shared code (tested there):
+     * the real distance from the depth image under this pixel, the ghost's distance from its depth-buffer value,
+     * and a soft band (6 cm, or 3 % of the distance) between hidden and visible. No depth → visible.
+     */
+    private const val OCCLUSION_GLSL = """
+uniform highp sampler2D u_Depth;
+uniform float u_Occlusion;
+uniform vec2 u_Viewport;
+uniform vec2 u_DepthUv[4];
+uniform vec2 u_NearFar;
+float occlusionVisibility() {
+    if (u_Occlusion < 0.5) return 1.0;
+    vec2 s = gl_FragCoord.xy / u_Viewport;
+    vec2 uv = mix(mix(u_DepthUv[0], u_DepthUv[1], s.x), mix(u_DepthUv[2], u_DepthUv[3], s.x), s.y);
+    vec2 rg = texture(u_Depth, uv).rg;
+    float realMm = rg.r * 255.0 + rg.g * 255.0 * 256.0;
+    if (realMm < 1.0) return 1.0;
+    float zNdc = gl_FragCoord.z * 2.0 - 1.0;
+    float n = u_NearFar.x;
+    float f = u_NearFar.y;
+    float virtualM = (2.0 * n * f) / (f + n - zNdc * (f - n));
+    float tolerance = max(0.06, 0.03 * virtualM);
+    return clamp((realMm * 0.001 - virtualM) / tolerance + 0.5, 0.0, 1.0);
+}
+"""
+
     /** The texture is premultiplied. The back of a card is a plain dark panel, never mirrored text. */
-    const val CARD_FS = """#version 300 es
-precision mediump float;
+    val CARD_FS = """#version 300 es
+precision highp float;
 uniform sampler2D u_Texture;
 uniform float u_Opacity;
 uniform float u_Light;
 in vec2 v_Uv;
 out vec4 o_Color;
+$OCCLUSION_GLSL
 void main() {
     vec4 c = texture(u_Texture, v_Uv);
+    float vis = occlusionVisibility();
     if (gl_FrontFacing) {
-        o_Color = vec4(c.rgb * u_Light, c.a) * u_Opacity;
+        o_Color = vec4(c.rgb * u_Light, c.a) * u_Opacity * vis;
     } else {
-        float a = c.a * 0.92 * u_Opacity;
+        float a = c.a * 0.92 * u_Opacity * vis;
         o_Color = vec4(vec3(0.106, 0.141, 0.173) * a, a);
     }
 }
 """
 
-    const val HALO_FS = """#version 300 es
-precision mediump float;
+    val HALO_FS = """#version 300 es
+precision highp float;
 uniform vec4 u_Color;
 uniform vec2 u_Inner;
 in vec2 v_Uv;
 out vec4 o_Color;
+$OCCLUSION_GLSL
 void main() {
     vec2 p = abs(v_Uv - vec2(0.5)) * 2.0;
     vec2 d = max(p - u_Inner, vec2(0.0)) / max(vec2(1.0) - u_Inner, vec2(0.0001));
     float e = length(d);
-    o_Color = u_Color * (1.0 - smoothstep(0.0, 1.0, e));
+    o_Color = u_Color * (1.0 - smoothstep(0.0, 1.0, e)) * occlusionVisibility();
 }
 """
 
@@ -864,8 +987,8 @@ void main() {
 """
 
     /** Lambert + Blinn-Phong under the estimated real-world light. Normals are turned towards the viewer. */
-    const val SOLID_FS = """#version 300 es
-precision mediump float;
+    val SOLID_FS = """#version 300 es
+precision highp float;
 uniform vec3 u_Color;
 uniform vec3 u_CameraPos;
 uniform vec3 u_LightDir;
@@ -881,6 +1004,7 @@ in vec3 v_World;
 in vec3 v_Normal;
 in vec3 v_Color;
 out vec4 o_Color;
+$OCCLUSION_GLSL
 void main() {
     vec3 base = mix(u_Color, v_Color, u_UseVertexColor);
     vec3 n = normalize(v_Normal);
@@ -894,7 +1018,8 @@ void main() {
     c = mix(c, base, u_Emissive);
     float rim = pow(1.0 - max(dot(n, v), 0.0), 2.0) * u_Highlight;
     c += vec3(0.557, 0.722, 0.616) * rim * 2.0;
-    o_Color = vec4(c * u_Alpha, u_Alpha);
+    float a = u_Alpha * occlusionVisibility();
+    o_Color = vec4(c * a, a);
 }
 """
 }

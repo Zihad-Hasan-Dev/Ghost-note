@@ -41,6 +41,8 @@ data class AppSettings(
     val arShowApproximate: Boolean = true,
     /** Gentle hover, appear and waveform animations in AR (also off when [reduceMotion] is on). */
     val arAnimations: Boolean = true,
+    /** Phase 10: real objects hide the ghosts behind them (devices that measure depth; people on iPhone/iPad). */
+    val arOcclusion: Boolean = true,
     /** Object types the AR view does not show. */
     val arHiddenTypes: Set<GhostObjectType> = emptySet(),
     /**
@@ -101,6 +103,7 @@ object AppSettingsCodec {
     const val KEY_AR_APPROXIMATE = "ar_show_approximate"
     const val KEY_AR_ANIMATIONS = "ar_animations"
     const val KEY_AR_HIDDEN_TYPES = "ar_hidden_types"
+    const val KEY_AR_OCCLUSION = "ar_occlusion"
     const val KEY_MAP_ONLINE = "map_online_tiles"
     const val KEY_MAP_DECIDED = "map_tiles_decided"
     const val KEY_MAP_LAYERS = "map_layers"
@@ -129,6 +132,7 @@ object AppSettingsCodec {
         KEY_AR_RADAR to s.arShowRadar.toString(),
         KEY_AR_APPROXIMATE to s.arShowApproximate.toString(),
         KEY_AR_ANIMATIONS to s.arAnimations.toString(),
+        KEY_AR_OCCLUSION to s.arOcclusion.toString(),
         KEY_AR_HIDDEN_TYPES to s.arHiddenTypes.map { it.storageKey }.sorted().joinToString(","),
         KEY_MAP_ONLINE to s.mapOnlineTiles.toString(),
         KEY_MAP_DECIDED to s.mapTilesDecided.toString(),
@@ -161,6 +165,7 @@ object AppSettingsCodec {
             arShowRadar = values[KEY_AR_RADAR]?.toBooleanStrictOrNull() ?: d.arShowRadar,
             arShowApproximate = values[KEY_AR_APPROXIMATE]?.toBooleanStrictOrNull() ?: d.arShowApproximate,
             arAnimations = values[KEY_AR_ANIMATIONS]?.toBooleanStrictOrNull() ?: d.arAnimations,
+            arOcclusion = values[KEY_AR_OCCLUSION]?.toBooleanStrictOrNull() ?: d.arOcclusion,
             // Unknown keys (a type from a newer version) are dropped rather than hiding everything.
             arHiddenTypes = values[KEY_AR_HIDDEN_TYPES]?.split(",")?.filter { it.isNotBlank() }
                 ?.map { GhostObjectType.fromStorageKey(it) }?.filter { it != GhostObjectType.UNKNOWN }?.toSet() ?: d.arHiddenTypes,

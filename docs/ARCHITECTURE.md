@@ -592,3 +592,60 @@ optionally backups.
 **Offline.** The only network code path is `MapTileService` → `LoggingHttpClient` (counted in Privacy) → platform client.
 `ConnectivityMonitor` (ConnectivityManager / NWPathMonitor, no requests) makes the map skip requests while offline and show
 "Offline · showing stored map". Nothing else needs the network: no accounts, sync, remote database or uploads.
+
+## Polish, optimisation and release (Phase 10)
+
+### Device profile, battery and memory (`shared/core/DeviceProfile.kt`)
+- `DeviceProfile` (Android: `ActivityManager` memory, heap class, cores, low-RAM flag; iOS: `NSProcessInfo`) → `DevicePerformance.tier`
+  (LOW / STANDARD / HIGH) → `PerformanceBudget`: picture-cache bytes (≤ ⅛ of the heap), 3D triangle budget, model-cache size,
+  AR card texture size, AR camera image size, MSAA samples. Every field has one user named in its comment.
+- `PowerMonitor` (Android `PowerManager` + `ACTION_POWER_SAVE_MODE_CHANGED`; iOS Low Power Mode notification). `MotionPolicy`
+  turns it into behaviour: battery saver = Reduce motion (UI, AR animations); slow GPS requests (≥ 5 s: Map, Explore) use
+  balanced accuracy; the ambient background steps every 125 ms instead of redrawing at 60 fps (none at all with reduced motion).
+- `MemoryPressure`: `Application.onTrimMemory` / `UIApplicationDidReceiveMemoryWarning` → `TrimLevel` (BACKGROUND / MODERATE /
+  CRITICAL) → registered caches: `images` (MediaLoader, a byte-bounded `SizedLruCache` with de-duplicated in-flight decodes),
+  `models` (ModelLoader), `posed-meshes` (ModelMeshes), `map-tiles` (TileRenderCache, while the map is shown).
+- AR idle pause (`ArIdlePolicy`): after 3 min without a touch (not while placing) the AR viewport leaves the composition, which
+  pauses the session; anchors survive (the session is kept 2 min), "Resume AR" brings it back.
+
+### 3D level of detail (`domain/model3d/MeshSimplifier.kt`)
+Vertex clustering on a grid; the finest grid whose surviving triangles fit `PerformanceBudget.modelTriangles` is found by
+bisection. Corner colours are copied from the original corners. Applied in `ModelLoader` after baking, so AR and every preview
+draw the light mesh; the stored file is unchanged.
+
+### Database (schema v8, `7.sqm`)
+Indexes only: `trail_stop(object_id)`, `trail_stop(place_id)`, `trail_checkin(stop_id)`, `ghost_moment(place_id)`,
+`ghost_moment(moment_date, time_minute)` and a partial `location_visit(left_at) WHERE left_at IS NULL`. `Phase10DataTest`
+checks with `PRAGMA foreign_key_list`/`index_info` that every foreign-key column leads an index, and with `EXPLAIN QUERY PLAN`
+that hot queries use theirs.
+
+### AR refinements (`domain/spatial/ar/ArRefinement.kt` + platform engines)
+- **Occlusion.** ARCore: when depth runs and the setting is on, `ArCoreRenderer.updateDepth` uploads the 16-bit depth image as
+  an RG8 texture (nearest filtering); the card, halo and solid fragment shaders compute the ghost's distance from
+  `gl_FragCoord.z` and the real distance under the pixel, and fade over a band of max(6 cm, 3 % of distance)
+  (`DepthOcclusion`, which the GLSL mirrors). Depth older than 500 ms is ignored (ghosts shown rather than wrongly hidden).
+  ARKit: `ARFrameSemanticPersonSegmentationWithDepth` (A12+) — ARSCNView hides content behind people; walls are not occluded on iOS.
+- **Camera configuration** (`CameraConfigChooser`): back camera; depth sensor if present; ≤ 30 fps; largest CPU image ≤ the tier's
+  limit; preview texture ≤ 1920 px. **Surface:** `MsaaConfigChooser` asks for 4× MSAA (none on LOW) with a fallback;
+  anisotropic filtering (≤ 4×) when `GL_EXT_texture_filter_anisotropic` exists.
+- **Light** (`LightSmoother`): exponential smoothing, 300 ms time constant; the first valid estimate is taken as is.
+- **Relocalisation** (`SightingStabilizer` in `ArSessionCoordinator`): a reference-image sighting locks a ghost only after 3
+  sightings within 3 cm / 6°, at their average; a jump restarts the wait; a waiting sighting is re-offered every 150 ms
+  (platforms only re-report changes), and the ticker stops when nothing waits.
+
+### Experience
+- `designsystem/Feedback.kt` (`GhostHaptics`): success (saved, placed, found), reject (errors, wrong PIN), toggle, tick
+  (segmented choices), pick-up (AR selection). `ToggleRow`/`SegmentedChoice` use `toggleable`/`selectable` semantics and a 48 dp
+  minimum height.
+- Accessibility is enforced by `Phase10FlowTest.everyMainScreenPassesTheAccessibilityAudit`: every clickable node on the main
+  screens has a name and a ≥ 48 dp touch area; repeated at font scale 1.6.
+
+### Release
+- Version: `gradle.properties` (Android) = `iosApp/project.yml` (iOS), checked by a test with the CHANGELOG entry.
+- Android build types `debug` / `qa` (release code, debug key, `.qa` id, no duplicate unit tests) / `release` (R8, shrunk
+  resources, v2+v3 signing from `keystore.properties` or `GHOSTNOTES_*` variables, native symbol tables; bundle splits).
+- Launch: Android 8–11 window background `splash_window` (mark on the app colour), Android 12+ `values-v31` splash attributes;
+  iOS `UILaunchScreen` with `LaunchLogo`. Icons: adaptive icon (Android), `AppIcon.appiconset` (iOS, 1024 px, no alpha),
+  Play icon and feature graphic (`docs/store`, generated by `docs/store/make_artwork.py`).
+- iOS `PrivacyInfo.xcprivacy`: no tracking, no collected data; required-reason APIs actually used (disk space E174.1,
+  system boot time 35F9.1), from an audit of the iOS sources.

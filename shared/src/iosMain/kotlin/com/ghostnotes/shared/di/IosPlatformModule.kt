@@ -55,6 +55,9 @@ val iosPlatformModule = module {
     single<com.ghostnotes.shared.platform.LocalNotifier> { com.ghostnotes.shared.platform.IosLocalNotifier(get(), get()) }
     single<com.ghostnotes.shared.platform.HttpClient> { com.ghostnotes.shared.platform.IosHttpClient() }
     single<com.ghostnotes.shared.platform.ExternalNavigator> { com.ghostnotes.shared.platform.IosExternalNavigator() }
+    // Phase 10: device tier and Low Power Mode.
+    single<com.ghostnotes.shared.core.DeviceProfile> { com.ghostnotes.shared.platform.IosDeviceProfile() }
+    single<com.ghostnotes.shared.core.PowerMonitor> { com.ghostnotes.shared.platform.IosPowerMonitor() }
 }
 
 /** Connects UIApplication lifecycle notifications and the crash hook to shared services. */
@@ -70,6 +73,7 @@ fun installIosLifecycleAndCrashHandling(koin: Koin) {
     center.addObserverForName(UIApplicationDidEnterBackgroundNotification, null, NSOperationQueue.mainQueue) { _ ->
         tracker.onBackground()
     }
+    com.ghostnotes.shared.platform.installIosMemoryWarnings(koin.get())
     val recorder = koin.get<CrashRecorder>()
     // The runtime terminates the process after the hook returns. Chain any hook installed earlier.
     var previous: ReportUnhandledExceptionHook? = null

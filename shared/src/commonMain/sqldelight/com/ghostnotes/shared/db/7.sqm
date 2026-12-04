@@ -1,0 +1,13 @@
+-- Schema v7 -> v8 (Phase 10, optimisation). Indexes only: no table or row changes.
+-- Same definitions as Trails.sq, Moments.sq and Places.sq.
+--
+-- Foreign keys whose child column had no index: deleting a ghost, a saved place or a trail stop made SQLite scan
+-- every trail stop / check-in / moment to apply ON DELETE SET NULL / CASCADE. Memories sorted without an index.
+
+CREATE INDEX trail_stop_object ON trail_stop(object_id);
+CREATE INDEX trail_stop_place ON trail_stop(place_id);
+CREATE INDEX trail_checkin_stop ON trail_checkin(stop_id);
+CREATE INDEX ghost_moment_place ON ghost_moment(place_id);
+CREATE INDEX ghost_moment_date ON ghost_moment(moment_date, time_minute);
+-- Visits still open (the visit tracker reads these on every location fix).
+CREATE INDEX location_visit_open ON location_visit(left_at) WHERE left_at IS NULL;
