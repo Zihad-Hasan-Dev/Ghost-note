@@ -97,10 +97,10 @@ private fun CanvasRender(assetId: String, w: Int, h: Int, obj: GhostObject, modi
         modifier.width((OBJECT_BASE_WIDTH * scale).dp).aspectRatio(w.toFloat() / h.coerceAtLeast(1)).ghostObjectStyle(obj.style, scale),
         contentAlignment = Alignment.Center,
     ) {
+        if (image != null) Image(image, contentDescription = obj.title, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
         when {
-            image != null -> Image(image, contentDescription = obj.title, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
             loaded.failed -> DamagedMediaNote("This picture's file is missing or damaged", scale)
-            else -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            image == null -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         }
     }
 }
@@ -113,7 +113,9 @@ private fun DamagedMediaNote(text: String, scale: Float) {
         style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
         color = com.ghostnotes.ui.designsystem.GhostTheme.colors.warning,
         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-        modifier = Modifier.padding((12 * scale.coerceIn(0.4f, 1.5f)).dp),
+        modifier = Modifier.padding((8 * scale.coerceIn(0.4f, 1.5f)).dp)
+            .background(androidx.compose.material3.MaterialTheme.colorScheme.scrim, androidx.compose.material3.MaterialTheme.shapes.small)
+            .padding((8 * scale.coerceIn(0.4f, 1.5f)).dp),
     )
 }
 

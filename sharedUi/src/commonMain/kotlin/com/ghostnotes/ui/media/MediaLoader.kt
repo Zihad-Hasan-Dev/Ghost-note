@@ -40,6 +40,9 @@ class MediaLoader(
     private val mutex = Mutex()
     private val cache = SizedLruCache<String, ImageBitmap>(cacheBytes) { it.width.toLong() * it.height * 4 }
     private val inFlight = HashMap<String, CompletableDeferred<ImageBitmap?>>()
+    /** Phase 10: files whose bytes no longer match the checksum saved when they were made (damaged, cut short). */
+    private val damaged = HashSet<String>()
+
     /** A trim that arrived while a decode held the lock; applied when the lock is next taken. */
     @kotlin.concurrent.Volatile private var pendingTrim: TrimLevel? = null
 
@@ -60,8 +63,16 @@ class MediaLoader(
         }
         if (!owner) return deferred.await()
         val decoded = try {
-            val bytes = bytes(assetId).getOrNull()
-            bytes?.let { withContext(dispatchers.default) { ImageCodec.decode(it, maxDimension) } }
+            val asset = media.get(assetId).getOrNull()
+            val bytes = asset?.let { media.read(it).getOrNull() }
+            bytes?.let {
+                withContext(dispatchers.default) {
+                    // Checked once per decode (cached afterwards): a damaged file may still decode partly.
+                    val intact = asset.sha256.isBlank() || com.ghostnotes.shared.platform.Hashing.sha256Hex(it) == asset.sha256
+                    mutex.withLock { if (intact) damaged.remove(assetId) else damaged.add(assetId) }
+                    ImageCodec.decode(it, maxDimension)
+                }
+            }
         } catch (e: Throwable) {
             mutex.withLock { inFlight.remove(key) }
             deferred.completeExceptionally(e)
@@ -75,6 +86,9 @@ class MediaLoader(
         deferred.complete(decoded)
         return decoded
     }
+
+    /** True when the file is missing, unreadable or no longer matches its checksum (known after [image] ran). */
+    suspend fun isDamaged(assetId: String): Boolean = mutex.withLock { assetId in damaged }
 
     suspend fun bytes(assetId: String): AppResult<ByteArray> = appCatching {
         val asset = media.get(assetId).getOrThrow()
@@ -117,7 +131,10 @@ fun rememberAssetImage(assetId: String?, maxDimension: Int): ImageBitmap? {
     return image
 }
 
-/** Phase 10: a picture being loaded, loaded, or one whose file is missing or damaged (so the UI can say so instead of spinning). */
+/**
+ * Phase 10: a picture being loaded, loaded, or one whose file is missing or damaged (so the UI can say so instead of
+ * spinning or showing a half picture without explanation). A damaged file can still have a partial [image].
+ */
 class AssetImageState(val image: ImageBitmap?, val failed: Boolean)
 
 @Composable
@@ -125,7 +142,7 @@ fun rememberAssetImageState(assetId: String?, maxDimension: Int): AssetImageStat
     val loader = koinInject<MediaLoader>()
     val state by produceState(AssetImageState(null, false), assetId, maxDimension) {
         val img = assetId?.let { loader.image(it, maxDimension) }
-        value = AssetImageState(img, failed = assetId != null && img == null)
+        value = AssetImageState(img, failed = assetId != null && (img == null || loader.isDamaged(assetId)))
     }
     return state
 }

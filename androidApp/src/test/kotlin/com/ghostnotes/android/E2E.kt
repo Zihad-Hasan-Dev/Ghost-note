@@ -68,6 +68,8 @@ class E2E(private val compose: AndroidComposeTestRule<ActivityScenarioRule<MainA
         var last = 0L
         var ok = false
         waitFor("$n objects", timeoutMs) {
+            // Lets the ViewModel finish its save on the main thread (it only runs when the UI is idled).
+            compose.waitForIdle()
             val now = System.currentTimeMillis()
             if (now - last >= 250) { last = now; ok = all().size == n }
             ok
