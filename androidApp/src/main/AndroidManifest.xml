@@ -24,6 +24,13 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!--
+      Phase 9: the optional app lock and biometric unlock of protected ghosts use the system biometric prompt
+      (fingerprint or face). Reading whether the device is online (to explain missing map tiles) needs the network
+      state; it never makes a request.
+    -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- None of this hardware is required, so the app still installs on devices without AR or GPS. -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -40,7 +47,8 @@
 
     <!--
       allowBackup=false and the data extraction rules turn off Android's automatic cloud backup.
-      Ghost Notes never uploads user data on its own. Explicit local backups come in Phase 9.
+      Ghost Notes never uploads user data on its own. Backups (Phase 9) are local, and exported only where the user
+      chooses in the system "Save as" dialog.
     -->
     <application
         android:name=".GhostNotesApplication"

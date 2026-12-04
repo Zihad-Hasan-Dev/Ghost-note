@@ -90,8 +90,55 @@ class TestGhostNotesApplication : GhostNotesApplication() {
             single<com.ghostnotes.shared.platform.HttpClient> { get<FakeTileServer>() }
             single { FakeExternalNavigator() }
             single<com.ghostnotes.shared.platform.ExternalNavigator> { get<FakeExternalNavigator>() }
+            // Phase 9: Robolectric has no AndroidKeyStore and no biometric hardware; the fakes keep the same contracts.
+            single<com.ghostnotes.shared.platform.SecureStore> { MemorySecureStore() }
+            single { FakeBiometrics() }
+            single<com.ghostnotes.shared.platform.BiometricAuthenticator> { get<FakeBiometrics>() }
+            single { com.ghostnotes.shared.platform.StaticConnectivity(true) }
+            single<com.ghostnotes.shared.platform.ConnectivityMonitor> { get<com.ghostnotes.shared.platform.StaticConnectivity>() }
+            // Automatic backups and housekeeping start 20 s after launch on a device; UI tests trigger them explicitly.
+            single { com.ghostnotes.shared.data.backup.SchedulerConfig(startDelayMs = -1) }
         },
     )
+}
+
+/** An in-memory stand-in for the Keystore-backed store (same contract: strings in, strings out). */
+class MemorySecureStore : com.ghostnotes.shared.platform.SecureStore {
+    private val values = java.util.concurrent.ConcurrentHashMap<String, String>()
+    override fun putString(key: String, value: String): AppResult<Unit> { values[key] = value; return AppResult.Ok(Unit) }
+    override fun getString(key: String): AppResult<String?> = AppResult.Ok(values[key])
+    override fun remove(key: String): AppResult<Unit> { values.remove(key); return AppResult.Ok(Unit) }
+    override val backendDescription: String = "Test memory store"
+}
+
+/**
+ * Scripted biometrics: [next] decides what the "prompt" answers. Sealed secrets are kept per alias and released only on
+ * success; [invalidateAll] simulates new fingerprints being enrolled (every key becomes unusable).
+ */
+class FakeBiometrics : com.ghostnotes.shared.platform.BiometricAuthenticator {
+    var status = com.ghostnotes.shared.platform.BiometricStatus.AVAILABLE
+    var next: com.ghostnotes.shared.platform.BiometricOutcome<Unit> = com.ghostnotes.shared.platform.BiometricOutcome.Success(Unit)
+    val secrets = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+    var prompts = 0
+    override fun status() = status
+    override val label = "Fingerprint or face"
+    override suspend fun seal(alias: String, secret: ByteArray, reason: String): com.ghostnotes.shared.platform.BiometricOutcome<ByteArray> {
+        prompts++
+        return when (val n = next) {
+            is com.ghostnotes.shared.platform.BiometricOutcome.Success -> { secrets[alias] = secret.copyOf(); com.ghostnotes.shared.platform.BiometricOutcome.Success(alias.encodeToByteArray()) }
+            else -> @Suppress("UNCHECKED_CAST") (n as com.ghostnotes.shared.platform.BiometricOutcome<ByteArray>)
+        }
+    }
+    override suspend fun open(alias: String, handle: ByteArray, reason: String): com.ghostnotes.shared.platform.BiometricOutcome<ByteArray> {
+        prompts++
+        val s = secrets[alias] ?: return com.ghostnotes.shared.platform.BiometricOutcome.KeyInvalidated
+        return when (val n = next) {
+            is com.ghostnotes.shared.platform.BiometricOutcome.Success -> com.ghostnotes.shared.platform.BiometricOutcome.Success(s.copyOf())
+            else -> @Suppress("UNCHECKED_CAST") (n as com.ghostnotes.shared.platform.BiometricOutcome<ByteArray>)
+        }
+    }
+    override fun forget(alias: String) { secrets.remove(alias) }
+    fun invalidateAll() = secrets.clear()
 }
 
 /**

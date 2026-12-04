@@ -107,7 +107,26 @@ class LibraryViewModel(
     private val permissions: PermissionController,
     /** Phase 7: locked collections. */
     private val locks: com.ghostnotes.shared.domain.special.CollectionLockService? = null,
+    /** Phase 9: opening locked collections with biometrics. */
+    val biometrics: com.ghostnotes.shared.domain.security.ProtectedBiometrics? = null,
 ) : ViewModel(), OrganizeActions {
+    fun scopeBiometricLabel(): String? = biometrics?.takeIf { it.available && it.collectionEnabled(scopeId) }?.label
+
+    fun unlockScopeWithBiometrics() = viewModelScope.launch {
+        val r = biometrics?.openCollection(scopeId) ?: return@launch
+        _lockError.value = (r as? AppResult.Err)?.error?.message?.takeIf { it != "Cancelled" }
+    }
+
+    private val _scopeBio = MutableStateFlow(false)
+    val scopeBiometricOn: StateFlow<Boolean> = _scopeBio.asStateFlow()
+    fun refreshScopeBiometric() { _scopeBio.value = biometrics?.collectionEnabled(scopeId) == true }
+    fun setScopeBiometric(on: Boolean) = viewModelScope.launch {
+        val b = biometrics ?: return@launch
+        val r = if (on) b.enableForCollection(scopeId) else b.disableForCollection(scopeId)
+        refreshScopeBiometric()
+        _lockError.value = (r as? AppResult.Err)?.error?.message?.takeIf { it != "Cancelled" }
+    }
+
     val scope: LibraryScopeKind = LibraryScopeKind.fromKey(scopeKey)
     private val organizer = Organizer(collections, folders, tags, labels)
 

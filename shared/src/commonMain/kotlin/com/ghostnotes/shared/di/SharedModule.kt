@@ -123,12 +123,61 @@ val sharedModule: Module = module {
     single<com.ghostnotes.shared.data.repository.CustomBrushRepository> { com.ghostnotes.shared.data.repository.SqlCustomBrushRepository(get(), get(), get(), get()) }
     single<MapTileStore> { SqlMapTileStore(get(), MediaFileStore(Path(get<AppDirectories>().root, "maps")), get(), get()) }
     single<PlaceNameIndex> { SqlPlaceNameIndex(get(), get()) }
-    single { MapTileService(get(), get(), get(), get(), get(), get(), get<ApplicationScope>().scope, get()) }
+    // Phase 9: every network request goes through the network log (Settings → Privacy shows it).
+    single { com.ghostnotes.shared.data.maintenance.NetworkLog(get()) }
+    single {
+        MapTileService(
+            get(), com.ghostnotes.shared.data.maintenance.LoggingHttpClient(get(), get()), get(), get(), get(), get(), get<ApplicationScope>().scope,
+            connectivity = getOrNull(), clock = get(),
+        )
+    }
+
+    // Phase 9: security, backup and offline reliability.
+    single { com.ghostnotes.shared.domain.security.SecurePreferences(get()) }
+    single { com.ghostnotes.shared.domain.security.BiometricGate(getOrNull<com.ghostnotes.shared.platform.BiometricAuthenticator>() ?: com.ghostnotes.shared.platform.NoBiometrics) }
+    single {
+        com.ghostnotes.shared.domain.security.AppLockService(get(), get(), get(), get(), get<ApplicationScope>().scope, get())
+    }
+    single {
+        com.ghostnotes.shared.domain.security.ProtectedBiometrics(
+            getOrNull<com.ghostnotes.shared.platform.BiometricAuthenticator>() ?: com.ghostnotes.shared.platform.NoBiometrics, get(), get(), get(),
+        )
+    }
+    single { com.ghostnotes.shared.data.backup.DataOperationGate() }
+    single {
+        val settingsRepo = get<SqlSettingsRepository>()
+        val vault = get<com.ghostnotes.shared.domain.special.VaultSession>()
+        com.ghostnotes.shared.data.backup.BackupService(
+            get(), get(), get(), get(), get(), get(), get(), get(), get(),
+            afterRestore = { settingsRepo.load(); vault.lockAll("restore") },
+        )
+    }
+    single {
+        com.ghostnotes.shared.data.drafts.DraftRecoveryStore(
+            Path(get<AppDirectories>().root, "drafts"), get(), get(), get<com.ghostnotes.shared.domain.special.VaultSession>(),
+        )
+    }
+    single { com.ghostnotes.shared.data.maintenance.IntegrityService(get(), get(), get(), get(), get(), get(), get(), get()) }
+    single { com.ghostnotes.shared.data.maintenance.DatabaseRecovery(get(), get(), get(), get(), get()) }
+    single { com.ghostnotes.shared.data.maintenance.StorageDashboard(get(), get(), get(), get(), get()) }
+    single { com.ghostnotes.shared.data.maintenance.Housekeeping(get(), get(), get(), get()) }
+    single {
+        val settingsRepo = get<SqlSettingsRepository>()
+        com.ghostnotes.shared.data.maintenance.DataEraser(
+            get(), get(), get(), get(), get(), get(),
+            getOrNull<com.ghostnotes.shared.platform.BiometricAuthenticator>() ?: com.ghostnotes.shared.platform.NoBiometrics,
+            get(), get(), get(), get(), afterErase = { settingsRepo.load() },
+        )
+    }
+    single { com.ghostnotes.shared.data.backup.SchedulerConfig() }
+    single { com.ghostnotes.shared.data.backup.BackupScheduler(get(), get(), get(), get(), get(), get<ApplicationScope>().scope, get(), get(), get()) }
     single { OfflineRegionManager(get(), get(), get(), get<ApplicationScope>().scope, get(), get()) }
 
     single {
         AppInitializer(
-            get(), get(), get(), get(), get(), get(), get(), get(), get<ApplicationScope>().scope, get(),
+            get(), get(), get(), get(), get(), get(), get(), get(), get<ApplicationScope>().scope,
+            mediaMaintenance = { get<MediaMaintenance>() },
+            damagedNotice = { get<com.ghostnotes.shared.data.maintenance.DatabaseRecovery>().damagedNotice() },
             mapMaintenance = {
                 get<OfflineRegionManager>().markInterrupted()
                 get<MapTileStore>().trim(MapTileService.CACHE_LIMIT_BYTES)
@@ -138,6 +187,8 @@ val sharedModule: Module = module {
                 get<com.ghostnotes.shared.domain.special.ReminderScheduler>().start()
                 // Created now so it hears the first location fix.
                 get<com.ghostnotes.shared.domain.trails.TrailPlayService>()
+                // Phase 9: automatic backups, retention, unsaved work from a crash.
+                get<com.ghostnotes.shared.data.backup.BackupScheduler>().start()
             },
         )
     }

@@ -32,7 +32,7 @@ fun AboutScreen(onBack: () -> Unit, appInfo: AppInfo = koinInject()) {
             Bullet("There are no accounts, no sign-in, no cloud sync and no social features.")
             Bullet("No analytics, advertising or tracking SDKs are included.")
             Bullet("Location, camera and microphone data are processed on the device and never uploaded.")
-            Bullet("Automatic system cloud backup is turned off for this app. Explicit local backup and export come in Phase 9.")
+            Bullet("Automatic system cloud backup is turned off for this app. Backups are local (Settings → Backup & restore) and leave the device only when you export one.")
         }
 
         SectionLabel("How placement works")

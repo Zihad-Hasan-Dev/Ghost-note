@@ -524,3 +524,71 @@ while any ghost (trash included, or any password-protected 3D ghost whose model 
 
 **Schema v7** (`6.sqm`): `media_asset.owner_ref`, tables `ghost_trail`, `trail_stop`, `trail_run`, `trail_checkin`,
 `custom_brush`, `model_asset`.
+
+## Security, backup and offline reliability (Phase 9)
+
+```
+ LockScreen/AppLockGate · SecurityScreen · BackupScreen · StorageScreen · IntegrityScreen · RecoveryScreen · PrivacyScreen
+   ▼
+ AppLockService · BiometricGate · ProtectedBiometrics        BackupService · BackupScheduler · DraftRecoveryStore
+ SecurePreferences (SecureStore: Keystore / Keychain)          IntegrityService · DatabaseRecovery · StorageDashboard
+ BiometricAuthenticator (BiometricPrompt+Keystore / LocalAuth+Keychain)   Housekeeping · DataEraser · NetworkLog
+   ▲                                                            ▲
+ VaultSession (Phase 7 keys)          GhostArchive (GNARC1) · TableCopier · SqlTables · Sha256 · DatabaseFileOpener
+```
+
+**Key hierarchy.** Nothing secret is in the database or in backups.
+| Secret | Where | Protected by |
+|---|---|---|
+| App-lock PIN | never stored; `PinVerifier` (PBKDF2-HMAC-SHA256, 210 000, 16-byte salt) in `SecurePreferences` | Keystore AES-GCM / Keychain ThisDeviceOnly |
+| Biometric unlock (app, collection) | a random 32-byte token sealed by a per-alias biometric key; only its SHA-256 kept | Android Keystore key with `setUserAuthenticationRequired` + `setInvalidatedByBiometricEnrollment` (BIOMETRIC_STRONG, CryptoObject) / Keychain item with `biometryCurrentSet` |
+| Protected ghost content key (64 bytes) | wrapped by its password (Phase 7); optionally also sealed by `ghostnotes.vault.<id>` biometric key | password / biometric hardware |
+| Exported backup | per-file key from PBKDF2(password) | AES-256-CBC + HMAC-SHA256 per 1 MiB chunk |
+
+Changed biometrics make the sealed secret unusable (`KeyInvalidated`): the feature is switched off for that item and the
+PIN/password is required. Stale biometric keys of ghosts/collections no longer protected are pruned.
+Unlocked keys live only in `VaultSession` memory (references dropped on lock; the JVM/Native runtimes give no guaranteed
+zeroing). **App lock:** optional; locks at start, on "Lock now" and after the app was in the background for 0 s–15 min;
+wrong PINs: 4 free tries, then 30 s doubling to 15 min, persisted. The lock screen is an opaque overlay (the app below is
+cleared from accessibility, gets no touches, Back is consumed), so an open studio keeps its state. Locking the app also locks
+protected ghosts and collections (their own grace period is configurable). **Privacy screen:** `FLAG_SECURE` (Android:
+blank in recents, no screenshots); iOS: a blur covers the window while inactive (iOS cannot block screenshots).
+
+**Backups.** A local backup is `backups/snapshots/<id>/{database.db, manifest.json}` plus a content-addressed file store
+`backups/blobs/<sha>`, shared by all snapshots (an unchanged file is stored once). The snapshot database is created with the
+current schema and filled by `TableCopier` (schema-driven: `PRAGMA table_info` + foreign-key order, so new tables are
+included automatically) inside one transaction on the live database, while `MediaFileStore.holdDeletions` defers file
+deletions — every file the snapshot names still exists when it is copied. Map-tile tables are excluded (re-downloadable),
+and so are security settings. Automatic backups (off/daily/weekly, keep N) run when the app is open and one is due;
+manual and safety backups are kept until deleted (safety: the newest two).
+
+**Export / import.** `GhostArchive` (`.ghostnotes`): magic, optional encryption header (salt, iterations, key check),
+entries of length-prefixed 1 MiB chunks (encrypted headers hide names), a final manifest with each entry's size and
+SHA-256. Import unpacks into a private staging folder and checks every entry and the database checksum before anything is
+touched. Newer-schema backups are refused; older ones are migrated by opening them with the schema.
+
+**Restore** (local or imported): a safety backup first; files copied (verified by SHA-256; identical existing files kept);
+then one transaction with `defer_foreign_keys`: REPLACE deletes and re-inserts every backed-up table, MERGE inserts what
+is new (`MergePlan`: a ghost with its placements/files/memories only if its id is new; trails with stops/runs/check-ins
+only if new; owned files only if their owner is new; links united; settings kept). `foreign_key_check` must be clean
+or everything rolls back and only newly copied files are removed. Listeners of every table are notified, settings
+reloaded, the vault locked. A test fails if a table is added without a merge rule.
+
+**Automatic saving.** Every studio (via `StudioViewModel`) writes its draft 2.5 s after the last change and when the app goes
+to the background (`drafts/<session>/draft.json` + media files, atomic writes; sealed with the ghost's key for protected
+ghosts). Saving or leaving the studio removes it; a crash leaves it, and the next start offers it ("Unsaved work"),
+where it is saved through the normal composer.
+
+**Integrity and recovery.** `IntegrityService` re-hashes every media file (streamed SHA-256), finds missing/changed files
+and files nothing names, repairs from the backup blob store, runs `integrity_check` and `foreign_key_check`, compacts
+(VACUUM) and salvages (copy every readable row to a fresh database, then a REPLACE restore). Startup: injecting the app no
+longer opens the database (it is opened inside `AppInitializer`), so a damaged file gives the recovery screen (restore the
+newest backup while closed, or start empty) instead of a crash; the damaged file is always kept in `backups/`. On Android,
+SQLite's corruption handler moves the file aside instead of deleting it and the app offers the newest backup.
+**Permanent deletion:** `PRAGMA secure_delete = ON` on every connection; trash auto-empty (7/30/90 days); "Delete all my
+data" (typed confirmation) also clears map cache, drafts, logs, cache, security settings and biometric keys, and
+optionally backups.
+
+**Offline.** The only network code path is `MapTileService` → `LoggingHttpClient` (counted in Privacy) → platform client.
+`ConnectivityMonitor` (ConnectivityManager / NWPathMonitor, no requests) makes the map skip requests while offline and show
+"Offline · showing stored map". Nothing else needs the network: no accounts, sync, remote database or uploads.

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -129,10 +130,13 @@ fun GhostAppShell(nav: NavHostController = rememberNavController()) {
                     }
                 }
                 val navInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom + WindowInsetsSides.End)
-                GhostNavHost(
-                    nav,
-                    if (isTopLevel) Modifier.weight(1f).windowInsetsPadding(navInsets).consumeWindowInsets(navInsets) else Modifier.weight(1f),
-                )
+                androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
+                    UnsavedWorkBanner(nav, isTopLevel)
+                    GhostNavHost(
+                        nav,
+                        if (isTopLevel) Modifier.weight(1f).windowInsetsPadding(navInsets).consumeWindowInsets(navInsets) else Modifier.weight(1f),
+                    )
+                }
             }
         } else {
             Scaffold(
@@ -160,8 +164,28 @@ fun GhostAppShell(nav: NavHostController = rememberNavController()) {
                     }
                 },
             ) { padding ->
-                GhostNavHost(nav, Modifier.padding(padding).consumeWindowInsets(padding))
+                androidx.compose.foundation.layout.Column(Modifier.padding(padding).consumeWindowInsets(padding)) {
+                    UnsavedWorkBanner(nav, isTopLevel)
+                    GhostNavHost(nav, Modifier.weight(1f))
+                }
             }
+        }
+    }
+}
+
+/** Phase 9: work a crash left unsaved is offered once, on the top-level screens. */
+@Composable
+private fun UnsavedWorkBanner(nav: NavHostController, visible: Boolean) {
+    val drafts = org.koin.compose.koinInject<com.ghostnotes.shared.data.drafts.DraftRecoveryStore>()
+    val items by drafts.recoverable.collectAsState()
+    val dismissed = androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    if (!visible || dismissed.value || items.isEmpty()) return
+    com.ghostnotes.ui.designsystem.GhostCard(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)), highlighted = true) {
+        Text("Unsaved work was kept safe", style = MaterialTheme.typography.titleSmall)
+        Text(if (items.size == 1) "“${items.first().title}” was not saved when Ghost Notes closed." else "${items.size} studios were not saved when Ghost Notes closed.", style = MaterialTheme.typography.bodySmall)
+        Row {
+            com.ghostnotes.ui.designsystem.GhostTextButton("Review", { nav.navigate(RecoveryRoute) })
+            com.ghostnotes.ui.designsystem.GhostTextButton("Later", { dismissed.value = true })
         }
     }
 }
@@ -363,6 +387,12 @@ private fun GhostNavHost(nav: NavHostController, modifier: Modifier) {
                 onHistory = { nav.navigate(LocationHistoryRoute) },
                 onReminders = { nav.navigate(RemindersRoute) },
                 onMemories = { nav.navigate(MemoriesRoute) },
+                onSecurity = { nav.navigate(SecurityRoute) },
+                onBackup = { nav.navigate(BackupRoute) },
+                onStorage = { nav.navigate(StorageRoute) },
+                onIntegrity = { nav.navigate(IntegrityRoute) },
+                onRecovery = { nav.navigate(RecoveryRoute) },
+                onPrivacy = { nav.navigate(PrivacyRoute) },
             )
         }
         composable<StudioRoute> { entry ->
@@ -420,6 +450,23 @@ private fun GhostNavHost(nav: NavHostController, modifier: Modifier) {
                 onBack = { nav.popBackStack() },
                 onEdit = { obj -> nav.navigate(StudioRoute(obj.type.storageKey, obj.id.value)) },
                 onOpenDetails = { id -> nav.navigate(ObjectDetailRoute(id.value)) },
+            )
+        }
+        // Phase 9.
+        composable<SecurityRoute> { com.ghostnotes.ui.feature.security.SecurityScreen(onBack = { nav.popBackStack() }) }
+        composable<BackupRoute> { com.ghostnotes.ui.feature.data.BackupScreen(onBack = { nav.popBackStack() }) }
+        composable<StorageRoute> {
+            com.ghostnotes.ui.feature.data.StorageScreen(
+                onBack = { nav.popBackStack() }, onBackups = { nav.navigate(BackupRoute) }, onOfflineMaps = { nav.navigate(OfflineMapsRoute) },
+                onDuplicates = { nav.navigate(DuplicatesRoute) }, onOpenObject = openObject,
+            )
+        }
+        composable<IntegrityRoute> { com.ghostnotes.ui.feature.data.IntegrityScreen(onBack = { nav.popBackStack() }, onBackups = { nav.navigate(BackupRoute) }, onOpenObject = openObject) }
+        composable<RecoveryRoute> { com.ghostnotes.ui.feature.data.RecoveryScreen(onBack = { nav.popBackStack() }, onOpenObject = { id -> nav.navigate(ObjectDetailRoute(id.value)) { popUpTo<RecoveryRoute> { inclusive = false } } }) }
+        composable<PrivacyRoute> {
+            com.ghostnotes.ui.feature.data.PrivacyScreen(
+                onBack = { nav.popBackStack() }, onPermissions = { nav.navigate(PermissionsRoute) },
+                onErased = { nav.navigateTopLevel(TopLevelDestination.EXPLORE) },
             )
         }
         composable<PermissionsRoute> { PermissionsScreen(onBack = { nav.popBackStack() }) }

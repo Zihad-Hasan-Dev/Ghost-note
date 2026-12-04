@@ -446,7 +446,19 @@ class CollectionsViewModel(
     private val collections: CollectionRepository,
     /** Phase 7: password locks on collections. */
     private val locks: com.ghostnotes.shared.domain.special.CollectionLockService,
+    /** Phase 9: opening locked collections with biometrics. */
+    val biometrics: com.ghostnotes.shared.domain.security.ProtectedBiometrics? = null,
 ) : ViewModel() {
+    private val _bio = MutableStateFlow<Set<String>>(emptySet())
+    val biometricCollections: StateFlow<Set<String>> = _bio.asStateFlow()
+    fun refreshBiometric(ids: Collection<String>) { _bio.value = ids.filterTo(HashSet()) { biometrics?.collectionEnabled(it) == true } }
+    fun setBiometric(id: String, on: Boolean, all: Collection<String>) = viewModelScope.launch {
+        val b = biometrics ?: return@launch
+        val r = if (on) b.enableForCollection(id) else b.disableForCollection(id)
+        refreshBiometric(all)
+        if (r is AppResult.Err && r.error.message != "Cancelled") _error.value = r.error.message
+        else if (r is AppResult.Ok) _notice.value = if (on) "${b.label} can open it too" else "${b.label} opening turned off"
+    }
     val list: StateFlow<List<GhostCollection>?> = collections.observeAll().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val open: StateFlow<Set<String>> = locks.session.openCollections
     private val _notice = MutableStateFlow<String?>(null)
@@ -547,6 +559,11 @@ fun CollectionsScreen(onBack: () -> Unit, onOpen: (String) -> Unit = {}, vm: Col
                         } else {
                             Row {
                                 GhostTextButton("Lock now", { vm.closeNow(c.id); locking = null })
+                            }
+                            vm.biometrics?.takeIf { it.available }?.let { b ->
+                                val bio by vm.biometricCollections.collectAsStateWithLifecycle()
+                                androidx.compose.runtime.LaunchedEffect(c.id) { vm.refreshBiometric(listOf(c.id)) }
+                                com.ghostnotes.ui.designsystem.ToggleRow("Also open with ${b.label.lowercase()}", "The password still works", c.id in bio) { vm.setBiometric(c.id, it, listOf(c.id)) }
                             }
                             pwField(pw, { pw = it }, "Password to remove the lock", "lock_pw")
                             GhostTextButton("Remove lock", { vm.removeLock(c.id, pw); locking = null }, color = GhostTheme.colors.warning)

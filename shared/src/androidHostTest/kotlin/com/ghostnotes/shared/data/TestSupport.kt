@@ -47,7 +47,13 @@ class TempDirectories : AppDirectories {
 /** The production schema on a file-backed JDBC SQLite database, with foreign keys enforced like on the device. */
 fun jdbcDriverFactory(dbFile: File): SqlDriverFactory = SqlDriverFactory { schema, _ ->
     dbFile.parentFile?.mkdirs()
-    JdbcSqliteDriver("jdbc:sqlite:${dbFile.absolutePath}", Properties().apply { put("foreign_keys", "true") }, schema)
+    JdbcSqliteDriver("jdbc:sqlite:${dbFile.absolutePath}", Properties().apply { put("foreign_keys", "true"); put("secure_delete", "true") }, schema)
+}
+
+/** Phase 9: database files at explicit paths (snapshots, staged imports), like the platform openers. */
+val jdbcFileOpener = com.ghostnotes.shared.data.backup.DatabaseFileOpener { file, schema ->
+    File(file.toString()).parentFile?.mkdirs()
+    JdbcSqliteDriver("jdbc:sqlite:$file", Properties(), schema)
 }
 
 fun newProvider(dirs: TempDirectories, clock: AppClock = TestClock()): DatabaseProvider =

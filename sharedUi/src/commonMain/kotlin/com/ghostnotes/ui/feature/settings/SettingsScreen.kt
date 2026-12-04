@@ -64,6 +64,12 @@ fun SettingsScreen(
     onHistory: () -> Unit = {},
     onReminders: () -> Unit = {},
     onMemories: () -> Unit = {},
+    onSecurity: () -> Unit = {},
+    onBackup: () -> Unit = {},
+    onStorage: () -> Unit = {},
+    onIntegrity: () -> Unit = {},
+    onRecovery: () -> Unit = {},
+    onPrivacy: () -> Unit = {},
     vm: SettingsViewModel = koinViewModel(),
 ) {
     val s by vm.settings.collectAsStateWithLifecycle()
@@ -151,6 +157,21 @@ fun SettingsScreen(
             NavigationRow(GhostIcons.Sparkle, "Memories", "Time capsules, special dates, planned visits and reminders", onMemories)
             GhostDivider()
             NavigationRow(GhostIcons.Bell, "Reminders & background", "Notifications, and what Android and iOS allow when the app is closed", onReminders)
+        }
+
+        SectionLabel("Security & data")
+        GhostCard {
+            NavigationRow(GhostIcons.Lock, "Security", "App lock, biometrics, privacy screen, protected content", onSecurity)
+            GhostDivider()
+            NavigationRow(GhostIcons.Archive, "Backup & restore", "Local backups, export and import", onBackup)
+            GhostDivider()
+            NavigationRow(GhostIcons.Folder, "Storage", "What uses space; trash, duplicates, cache", onStorage)
+            GhostDivider()
+            NavigationRow(GhostIcons.Pulse, "Data health", "Check every file and the database; repair", onIntegrity)
+            GhostDivider()
+            NavigationRow(GhostIcons.Edit, "Unsaved work", "Automatic saving and work kept after a crash", onRecovery)
+            GhostDivider()
+            NavigationRow(GhostIcons.Shield, "Privacy & data", "What is kept, network use, history, delete everything", onPrivacy)
         }
 
         SectionLabel("Privacy & system")

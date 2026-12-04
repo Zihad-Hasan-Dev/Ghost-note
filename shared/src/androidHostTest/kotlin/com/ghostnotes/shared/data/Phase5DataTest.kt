@@ -322,7 +322,7 @@ class Phase5DataTest {
     }
 
     private fun service(online: Boolean, http: com.ghostnotes.shared.platform.HttpClient, settings: MemorySettings = MemorySettings(AppSettings(mapOnlineTiles = online))) =
-        MapTileService(tiles, http, settings, names, testInfo, SerialDb, scope, clock)
+        MapTileService(tiles, http, settings, names, testInfo, SerialDb, scope, clock = clock)
 
     @Test
     fun offlineAreaDownloadWithinPolicy(): Unit = runBlocking {

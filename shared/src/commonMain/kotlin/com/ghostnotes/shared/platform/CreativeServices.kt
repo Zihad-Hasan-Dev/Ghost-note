@@ -42,12 +42,25 @@ class PickedFile(val name: String, val bytes: ByteArray)
 interface FilePicker {
     /** Returns null if the user cancelled. Files larger than [maxBytes] are refused before they are read. */
     suspend fun pickFile(mimeTypes: List<String>, maxBytes: Long): AppResult<PickedFile?>
+
+    /**
+     * Phase 9: copies the chosen file to [target] (a private cache path) without holding it in memory, for large
+     * files such as backups. Returns the file's display name, or null if the user cancelled.
+     */
+    suspend fun pickFileTo(mimeTypes: List<String>, target: String): AppResult<String?> = when (val r = pickFile(mimeTypes, Long.MAX_VALUE)) {
+        is AppResult.Err -> r
+        is AppResult.Ok -> AppResult.Ok(r.value?.let { f -> LocalFiles.writeBytes(target, f.bytes); f.name })
+    }
 }
 
 /** Saves a file somewhere the user chooses (Android: system "Save as" dialog; iOS: share sheet). */
 interface FileExporter {
     /** Returns true if the file was saved, false if the user cancelled. */
     suspend fun export(suggestedName: String, mimeType: String, bytes: ByteArray): AppResult<Boolean>
+
+    /** Phase 9: saves a (possibly large) file from a path, streamed where the platform allows. */
+    suspend fun exportFile(suggestedName: String, mimeType: String, path: String): AppResult<Boolean> =
+        export(suggestedName, mimeType, LocalFiles.readBytes(path))
 }
 
 enum class RecorderStatus { IDLE, RECORDING, PAUSED, STOPPED }

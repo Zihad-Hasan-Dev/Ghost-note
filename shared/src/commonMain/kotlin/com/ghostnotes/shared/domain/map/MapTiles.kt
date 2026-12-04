@@ -143,6 +143,8 @@ class MapTileService(
     appInfo: AppInfo,
     private val dispatchers: DispatcherProvider,
     scope: CoroutineScope,
+    /** Phase 9: when the system reports no network, no request is attempted (no timeouts, no battery spent). */
+    private val connectivity: com.ghostnotes.shared.platform.ConnectivityMonitor? = null,
     private val clock: AppClock = AppClock.System,
 ) {
     private val log = Logger.withTag("MapTiles")
@@ -163,6 +165,15 @@ class MapTileService(
 
     init {
         scope.launch { settings.settings.collect { onSettingsChanged() } }
+        connectivity?.let { c ->
+            scope.launch {
+                c.online.collect { online ->
+                    if (!networkAllowed) return@collect
+                    if (online) { offlineUntil = null; if (_network.value == NetworkHealth.OFFLINE) _network.value = NetworkHealth.UNKNOWN }
+                    else _network.value = NetworkHealth.OFFLINE
+                }
+            }
+        }
     }
 
     private fun onSettingsChanged() {
@@ -236,6 +247,7 @@ class MapTileService(
 
     private suspend fun fetchAndStore(key: TileKey): AppResult<ByteArray> {
         if (isBackingOff()) return AppResult.Err(AppError.Network("Offline"))
+        if (connectivity?.online?.value == false) { _network.value = NetworkHealth.OFFLINE; return AppResult.Err(AppError.Network("Offline")) }
         val template = when (val t = template()) {
             is AppResult.Ok -> t.value
             is AppResult.Err -> return t

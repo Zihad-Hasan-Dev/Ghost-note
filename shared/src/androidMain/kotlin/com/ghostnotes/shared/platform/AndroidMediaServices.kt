@@ -130,6 +130,43 @@ class AndroidMediaServices(private val context: Context) : MediaPicker, FileExpo
         }
     }
 
+    /** Phase 9: streams the "Save as" target from a file (backups can be hundreds of MB). */
+    override suspend fun exportFile(suggestedName: String, mimeType: String, path: String): AppResult<Boolean> = mutex.withLock {
+        appCatching(mapError = { AppError.Storage("Could not export the file", it) }) {
+            val launcher = createDocument ?: throw AppException(AppError.Unsupported("Export is not available right now"))
+            val deferred = CompletableDeferred<Uri?>()
+            pendingUri = deferred
+            launcher.launch(suggestedName to mimeType)
+            val uri = deferred.await() ?: return@appCatching false
+            withContext(Dispatchers.IO) {
+                val out = context.contentResolver.openOutputStream(uri) ?: throw AppException(AppError.Storage("The chosen location could not be written"))
+                out.use { o -> File(path).inputStream().use { it.copyTo(o, 256 * 1024) } }
+            }
+            log.i { "Exported $suggestedName (${File(path).length()} bytes)" }
+            true
+        }
+    }
+
+    /** Phase 9: copies the chosen document into the app's cache without loading it into memory. */
+    override suspend fun pickFileTo(mimeTypes: List<String>, target: String): AppResult<String?> = mutex.withLock {
+        appCatching(mapError = { AppError.Storage("Could not open the file", it) }) {
+            val launcher = openDocument ?: throw AppException(AppError.Unsupported("The file picker is not available right now"))
+            val deferred = CompletableDeferred<Uri?>()
+            pendingUri = deferred
+            launcher.launch(mimeTypes.ifEmpty { listOf("*/*") }.toTypedArray())
+            val uri = deferred.await() ?: return@appCatching null
+            withContext(Dispatchers.IO) {
+                var name = "file"
+                context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0)?.let { name = it } }
+                val file = File(target).apply { parentFile?.mkdirs() }
+                (context.contentResolver.openInputStream(uri) ?: throw AppException(AppError.Storage("The selected file could not be read")))
+                    .use { input -> file.outputStream().use { input.copyTo(it, 256 * 1024) } }
+                log.i { "Copied $name (${file.length()} bytes)" }
+                name
+            }
+        }
+    }
+
     override suspend fun pickFile(mimeTypes: List<String>, maxBytes: Long): AppResult<PickedFile?> = mutex.withLock {
         appCatching(mapError = { AppError.Storage("Could not open the file", it) }) {
             val launcher = openDocument ?: throw AppException(AppError.Unsupported("The file picker is not available right now"))

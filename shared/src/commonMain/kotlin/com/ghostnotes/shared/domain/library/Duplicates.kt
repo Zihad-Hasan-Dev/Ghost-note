@@ -107,3 +107,44 @@ object DuplicateFinder {
         fun union(a: GhostId, b: GhostId) { val ra = find(a); val rb = find(b); if (ra != rb) parent[ra] = rb }
     }
 }
+
+/** Phase 9: which copy of each duplicate group to keep when cleaning up. */
+enum class KeepRule { OLDEST, NEWEST, MOST_ORGANISED }
+
+data class DuplicateCleanupPlan(
+    val groups: Int,
+    val keep: List<com.ghostnotes.shared.domain.model.GhostId>,
+    val remove: List<com.ghostnotes.shared.domain.model.GhostId>,
+    /** Bytes of the files the removed copies own (freed once they leave the trash). */
+    val reclaimBytes: Long,
+)
+
+/**
+ * Phase 9: DUPLICATE CLEANUP. For each group of the chosen kinds (exact duplicates by default) one ghost is kept by
+ * [KeepRule] and the others are listed for removal. A ghost that is in several groups is kept if any group keeps it,
+ * so a cleanup never removes every copy of something.
+ */
+object DuplicateCleanup {
+    fun plan(groups: List<DuplicateGroup>, rule: KeepRule, kinds: Set<DuplicateKind> = setOf(DuplicateKind.EXACT)): DuplicateCleanupPlan {
+        val chosen = groups.filter { it.kind in kinds && it.members.size > 1 }
+        val keep = LinkedHashSet<com.ghostnotes.shared.domain.model.GhostId>()
+        val candidates = LinkedHashMap<com.ghostnotes.shared.domain.model.GhostId, LibraryEntry>()
+        for (g in chosen) {
+            val kept = when (rule) {
+                KeepRule.OLDEST -> g.members.minWith(compareBy<LibraryEntry> { it.obj.createdAt }.thenBy { it.id.value })
+                KeepRule.NEWEST -> g.members.maxWith(compareBy<LibraryEntry> { it.obj.createdAt }.thenByDescending { it.id.value })
+                KeepRule.MOST_ORGANISED -> g.members.maxWith(
+                    compareBy<LibraryEntry> { organisation(it) }.thenByDescending { it.obj.createdAt }.thenByDescending { it.id.value },
+                )
+            }
+            keep += kept.id
+            g.members.filter { it.id != kept.id }.forEach { candidates[it.id] = it }
+        }
+        val remove = candidates.filterKeys { it !in keep }
+        return DuplicateCleanupPlan(chosen.size, keep.toList(), remove.keys.toList(), remove.values.sumOf { it.storageBytes })
+    }
+
+    /** Favourite, folder, collections, labels and tags: how much the user has organised a ghost. */
+    fun organisation(e: LibraryEntry): Int =
+        (if (e.obj.isFavorite) 3 else 0) + (if (e.folderId != null) 1 else 0) + e.collectionIds.size + e.labelIds.size + e.tags.size
+}

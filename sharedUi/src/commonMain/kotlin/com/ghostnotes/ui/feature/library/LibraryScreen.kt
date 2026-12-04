@@ -495,6 +495,7 @@ private fun LockedScope(vm: LibraryViewModel, state: LibraryUi) {
         )
         error?.let { Text(it, color = GhostTheme.colors.danger, style = MaterialTheme.typography.bodyMedium) }
         PrimaryButton("Unlock collection", { vm.unlockScope(pw); pw = "" }, Modifier.fillMaxWidth(), enabled = pw.isNotEmpty())
+        vm.scopeBiometricLabel()?.let { label -> com.ghostnotes.ui.designsystem.SecondaryButton("Use ${label.lowercase()}", { vm.unlockScopeWithBiometrics() }, Modifier.fillMaxWidth()) }
     }
 }
 

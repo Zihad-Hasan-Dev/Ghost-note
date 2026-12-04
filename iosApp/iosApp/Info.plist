@@ -58,6 +58,8 @@
     <string>Ghost Notes uses the camera to show and place your ghosts in augmented reality and to take photos. Images stay on this device.</string>
     <key>NSPhotoLibraryAddUsageDescription</key>
     <string>Ghost Notes saves a drawing or photo to your library only when you export it and choose "Save Image".</string>
+    <key>NSFaceIDUsageDescription</key>
+    <string>Ghost Notes can use Face ID to unlock the app and your password-protected ghosts. Nothing leaves this device.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Ghost Notes uses the microphone to record audio ghosts. Recordings stay on this device.</string>
 </dict>

@@ -34,14 +34,27 @@ import kotlin.time.Clock
 
 /** Time, visibility, privacy and memories of one ghost. */
 class SpecialViewModel(
-    objectId: String,
+    private val objectIdArg: String,
     private val objects: GhostObjectRepository,
     private val special: SpecialRepository,
     val protection: ProtectionService,
     private val momentRepo: MomentRepository,
     private val permissions: PermissionController,
+    /** Phase 9: biometric unlock of this ghost (optional). */
+    val biometrics: com.ghostnotes.shared.domain.security.ProtectedBiometrics? = null,
 ) : ViewModel() {
-    val id = GhostId(objectId)
+    private val _bioOn = MutableStateFlow(false)
+    val biometricOn: StateFlow<Boolean> = _bioOn.asStateFlow()
+    fun refreshBiometric() { _bioOn.value = biometrics?.ghostEnabled(GhostId(objectIdArg)) == true }
+
+    fun setBiometric(on: Boolean) = viewModelScope.launch {
+        val b = biometrics ?: return@launch
+        val r = if (on) b.enableForGhost(GhostId(objectIdArg)) else b.disableForGhost(GhostId(objectIdArg))
+        refreshBiometric()
+        if (!(r is AppResult.Err && r.error.message == "Cancelled")) report(r, if (on) "${b.label} can now unlock it too. The password still works." else "${b.label} unlock turned off")
+    }
+
+    val id = GhostId(objectIdArg)
     private val sharing = SharingStarted.WhileSubscribed(5_000)
 
     val obj: StateFlow<GhostObject?> = objects.observe(id).stateIn(viewModelScope, sharing, null)

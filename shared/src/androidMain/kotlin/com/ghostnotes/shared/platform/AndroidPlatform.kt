@@ -27,7 +27,7 @@ class AndroidAppDirectories(context: Context) : AppDirectories {
     override fun freeSpaceBytes(): Long? = runCatching { filesRoot.apply { mkdirs() }.usableSpace }.getOrNull()
 }
 
-class AndroidSqlDriverFactory(private val context: Context) : SqlDriverFactory {
+class AndroidSqlDriverFactory(private val context: Context, private val damagedDir: File? = null) : SqlDriverFactory {
     override fun create(schema: app.cash.sqldelight.db.SqlSchema<app.cash.sqldelight.db.QueryResult.Value<Unit>>, name: String) =
         AndroidSqliteDriver(
             schema = schema,
@@ -38,9 +38,51 @@ class AndroidSqlDriverFactory(private val context: Context) : SqlDriverFactory {
                     super.onConfigure(db)
                     // Required for ON DELETE CASCADE between objects, placements and media.
                     db.setForeignKeyConstraintsEnabled(true)
+                    // Phase 9: deleted rows are overwritten with zeros in the file, so permanently deleted content
+                    // does not linger in free pages.
+                    db.query("PRAGMA secure_delete = ON").close()
+                }
+
+                /**
+                 * Phase 9: Android's default reaction to a corrupt database is to delete the file. Ghost Notes moves it
+                 * aside instead (backups/damaged-…) and leaves a note, so the app can offer a restore and nothing is
+                 * thrown away.
+                 */
+                override fun onCorruption(db: SupportSQLiteDatabase) {
+                    val path = db.path
+                    runCatching { if (db.isOpen) db.close() }
+                    if (path == null || path == ":memory:") return
+                    val dir = damagedDir ?: File(File(path).parentFile, "damaged")
+                    DatabaseDamage.keepAside(File(path), dir)
                 }
             },
         )
+}
+
+/** Phase 9: moves a damaged database (and its journal files) aside and records it for the recovery screen. */
+object DatabaseDamage {
+    const val MARKER = "database-damaged.txt"
+
+    fun keepAside(file: File, dir: File) {
+        dir.mkdirs()
+        val stamp = System.currentTimeMillis()
+        val kept = File(dir, "damaged-$stamp.db")
+        runCatching { if (file.exists() && !file.renameTo(kept)) { file.copyTo(kept, overwrite = true); file.delete() } }
+        for (suffix in listOf("-wal", "-shm", "-journal")) {
+            val f = File(file.path + suffix)
+            runCatching { if (f.exists() && !f.renameTo(File(kept.path + suffix))) f.delete() }
+        }
+        runCatching { File(dir, MARKER).writeText(kept.name) }
+    }
+}
+
+/** Phase 9: opens database files at a path (backup snapshots, staged imports). */
+class AndroidDatabaseFileOpener(private val context: Context) : com.ghostnotes.shared.data.backup.DatabaseFileOpener {
+    override fun open(file: Path, schema: app.cash.sqldelight.db.SqlSchema<app.cash.sqldelight.db.QueryResult.Value<Unit>>): app.cash.sqldelight.db.SqlDriver {
+        File(file.toString()).parentFile?.mkdirs()
+        // An absolute name is used as the path (Context.getDatabasePath accepts absolute paths).
+        return AndroidSqliteDriver(schema = schema, context = context, name = file.toString())
+    }
 }
 
 fun androidAppInfo(context: Context): AppInfo {

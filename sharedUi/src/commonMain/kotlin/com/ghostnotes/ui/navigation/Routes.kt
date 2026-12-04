@@ -55,6 +55,13 @@ import kotlinx.serialization.Serializable
 @Serializable data object SoundsRoute
 /** Phase 8: the local 3D model library. */
 @Serializable data object ModelLibraryRoute
+/** Phase 9: security, backup and offline reliability. */
+@Serializable data object SecurityRoute
+@Serializable data object BackupRoute
+@Serializable data object StorageRoute
+@Serializable data object IntegrityRoute
+@Serializable data object RecoveryRoute
+@Serializable data object PrivacyRoute
 @Serializable data object PermissionsRoute
 @Serializable data object DiagnosticsRoute
 @Serializable data object AboutRoute

@@ -38,6 +38,7 @@ import platform.UIKit.UIApplicationDidEnterBackgroundNotification
 val iosPlatformModule = module {
     single { IosAppDirectories() } bind AppDirectories::class
     single<SqlDriverFactory> { IosSqlDriverFactory(get()) }
+    single<com.ghostnotes.shared.data.backup.DatabaseFileOpener> { com.ghostnotes.shared.platform.IosDatabaseFileOpener() }
     single { iosAppInfo() }
     single<LocationProvider> { IosLocationProvider() }
     single { IosPermissionController() } bind PermissionController::class
@@ -48,6 +49,9 @@ val iosPlatformModule = module {
     single { AudioPlayerFactory { IosAudioPlayer() } }
     single { ArKitEngine(get()) } bind ArEngine::class
     single<HeadingProvider> { IosHeadingProvider() }
+    // Phase 9: Face ID / Touch ID with Keychain access control, and online/offline state.
+    single<com.ghostnotes.shared.platform.BiometricAuthenticator> { com.ghostnotes.shared.platform.IosBiometrics() }
+    single<com.ghostnotes.shared.platform.ConnectivityMonitor> { com.ghostnotes.shared.platform.IosConnectivity() }
     single<com.ghostnotes.shared.platform.LocalNotifier> { com.ghostnotes.shared.platform.IosLocalNotifier(get(), get()) }
     single<com.ghostnotes.shared.platform.HttpClient> { com.ghostnotes.shared.platform.IosHttpClient() }
     single<com.ghostnotes.shared.platform.ExternalNavigator> { com.ghostnotes.shared.platform.IosExternalNavigator() }

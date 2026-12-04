@@ -178,7 +178,7 @@ fun DiagnosticsScreen(onBack: () -> Unit, vm: DiagnosticsViewModel = koinViewMod
             InfoRow("Light estimation", if (capability.supportsLightEstimation) "Yes" else "No")
             InfoRow("Vertical planes", if (capability.supportsVerticalPlanes) "Yes" else "No")
             InfoRow("Offline map persistence", if (capability.supportsLocalMapPersistence) "Yes" else "No")
-            InfoRow("AR engine", "Not built yet (Phase 3)")
+            InfoRow("AR engine", when (capability.platform) { com.ghostnotes.shared.domain.spatial.SpatialPlatform.ARKIT -> "ARKit + SceneKit"; com.ghostnotes.shared.domain.spatial.SpatialPlatform.ARCORE -> "ARCore + OpenGL ES 3"; else -> "None on this device" })
         }
 
         SectionLabel("Security")

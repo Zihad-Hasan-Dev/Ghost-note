@@ -142,7 +142,21 @@ class ObjectDetailViewModel(
     moments: com.ghostnotes.shared.domain.special.MomentRepository,
     /** Phase 8: imported 3D models are exported as their original file. */
     private val models: com.ghostnotes.shared.domain.model3d.ModelAssetRepository? = null,
+    /** Phase 9: biometric unlock of protected ghosts. */
+    private val biometrics: com.ghostnotes.shared.domain.security.ProtectedBiometrics? = null,
 ) : ViewModel(), OrganizeActions {
+    /** The label of the biometric button, when this ghost can be unlocked with biometrics. */
+    fun biometricUnlockLabel(): String? = biometrics?.takeIf { it.available && it.ghostEnabled(id) }?.label
+
+    fun unlockWithBiometrics() = viewModelScope.launch {
+        val b = biometrics ?: return@launch
+        _busy.value = "Unlocking…"
+        val r = b.unlockGhost(id)
+        _busy.value = null
+        if (r is AppResult.Err && r.error.message == "Cancelled") return@launch
+        report(r, "Unlocked until the app locks again")
+    }
+
     private val organizer = Organizer(collections, folders, tags, labels)
 
     val settings: StateFlow<AppSettings> = settingsRepository.settings
@@ -834,6 +848,7 @@ private fun SpecialBanners(
                 modifier = Modifier.fillMaxWidth().testTag("detail_pw"),
             )
             com.ghostnotes.ui.designsystem.PrimaryButton("Unlock", { vm.unlock(pw); pw = "" }, Modifier.fillMaxWidth(), enabled = pw.isNotEmpty())
+            vm.biometricUnlockLabel()?.let { label -> com.ghostnotes.ui.designsystem.SecondaryButton("Use ${label.lowercase()}", { vm.unlockWithBiometrics() }, Modifier.fillMaxWidth()) }
         }
     } else if (raw.isProtected && unlocked) {
         Row(verticalAlignment = Alignment.CenterVertically) {

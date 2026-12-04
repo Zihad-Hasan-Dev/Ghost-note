@@ -129,6 +129,8 @@ class VaultSession(directories: AppDirectories, lifecycle: AppLifecycleTracker?,
     val openCollections: StateFlow<Set<String>> = _openCollections.asStateFlow()
     override val plainCache: Path = Path(directories.cache, "vault")
     private var pendingLock: Job? = null
+    /** Phase 9: how long unlocked content stays open in the background (Settings → Security). */
+    var graceMs: Long = BACKGROUND_GRACE_MS
 
     init {
         // Decrypted copies left by a crash are removed at once.
@@ -137,7 +139,7 @@ class VaultSession(directories: AppDirectories, lifecycle: AppLifecycleTracker?,
             scope.launch {
                 lifecycle.state.collect { s ->
                     pendingLock?.cancel()
-                    if (s == AppLifecycleState.BACKGROUND) pendingLock = scope.launch { delay(BACKGROUND_GRACE_MS); lockAll("app in background") }
+                    if (s == AppLifecycleState.BACKGROUND) pendingLock = scope.launch { delay(graceMs); lockAll("app in background") }
                 }
             }
         }
@@ -238,6 +240,18 @@ class ProtectionService(
     }
 
     fun lock(id: GhostId) = session.lock(id)
+
+    /**
+     * Phase 9: unlocks with a content key released by biometrics. The key is checked against the payload's MAC, so a
+     * wrong or stale key never shows anything.
+     */
+    suspend fun unlockWithKey(id: GhostId, key: ByteArray): AppResult<Unit> = work("Could not unlock") {
+        val p = protectedContent(id)
+        if (key.size != VaultCrypto.KEY_BYTES) throw AppException(AppError.Validation("The stored key does not fit this ghost"))
+        val plain = VaultCrypto.open(key, VaultCrypto.unb64(p.payload)) ?: throw AppException(AppError.Validation("The stored key does not fit this ghost any more"))
+        session.put(id, key, GhostJson.decodeFromString(ProtectedPayload.serializer(), plain.decodeToString()))
+        log.i { "Unlocked $id with biometrics" }
+    }
 
     suspend fun changePassword(id: GhostId, current: String, newPassword: String, hint: String = ""): AppResult<Unit> = work("Could not change the password") {
         VaultCrypto.passwordProblem(newPassword)?.let { throw AppException(AppError.Validation(it)) }

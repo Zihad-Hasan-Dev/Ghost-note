@@ -77,6 +77,50 @@ class IosMediaServices : MediaPicker, FileExporter, FilePicker {
         }
     }
 
+    /** Phase 9: copies the chosen document to [target] without loading it into memory. */
+    override suspend fun pickFileTo(mimeTypes: List<String>, target: String): AppResult<String?> = mutex.withLock {
+        withContext(Dispatchers.Main) {
+            appCatching(mapError = { AppError.Storage("Could not open the file", it) }) {
+                val presenter = topViewController() ?: throw AppException(AppError.Unsupported("The file picker is not available right now"))
+                val types = listOfNotNull(platform.UniformTypeIdentifiers.UTTypeData)
+                val picker = platform.UIKit.UIDocumentPickerViewController(forOpeningContentTypes = types, asCopy = true)
+                val deferred = CompletableDeferred<NSURL?>()
+                val delegate = DocumentDelegate { deferred.complete(it) }
+                documentDelegate = delegate
+                picker.delegate = delegate
+                picker.allowsMultipleSelection = false
+                presenter.presentViewController(picker, animated = true, completion = null)
+                val url = try { deferred.await() } finally { documentDelegate = null }
+                url ?: return@appCatching null
+                val fm = platform.Foundation.NSFileManager.defaultManager
+                fm.removeItemAtPath(target, null)
+                NSURL.fileURLWithPath(target).URLByDeletingLastPathComponent?.path?.let { fm.createDirectoryAtPath(it, true, null, null) }
+                if (!fm.copyItemAtURL(url, NSURL.fileURLWithPath(target), null)) throw AppException(AppError.Storage("The selected file could not be read"))
+                url.lastPathComponent ?: "file"
+            }
+        }
+    }
+
+    /** Phase 9: shares a file from a path (the share sheet's "Save to Files" saves it where the user chooses). */
+    override suspend fun exportFile(suggestedName: String, mimeType: String, path: String): AppResult<Boolean> = mutex.withLock {
+        withContext(Dispatchers.Main) {
+            appCatching(mapError = { AppError.Storage("Could not export the file", it) }) {
+                val presenter = topViewController() ?: throw AppException(AppError.Unsupported("Export is not available right now"))
+                val safeName = suggestedName.filter { it.isLetterOrDigit() || it in "-_. " }.ifBlank { "ghostnotes" }
+                val fm = platform.Foundation.NSFileManager.defaultManager
+                val out = NSTemporaryDirectory() + safeName
+                fm.removeItemAtPath(out, null)
+                if (!fm.copyItemAtPath(path, out, null)) throw AppException(AppError.Storage("Could not prepare the file"))
+                val deferred = CompletableDeferred<Boolean>()
+                val sheet = UIActivityViewController(activityItems = listOf(NSURL.fileURLWithPath(out)), applicationActivities = null)
+                sheet.completionWithItemsHandler = { _, completed, _, _ -> deferred.complete(completed) }
+                sheet.popoverPresentationController?.sourceView = presenter.view
+                presenter.presentViewController(sheet, animated = true, completion = null)
+                deferred.await().also { fm.removeItemAtPath(out, null) }
+            }
+        }
+    }
+
     override fun hasCamera(): Boolean =
         UIImagePickerController.isSourceTypeAvailable(UIImagePickerControllerSourceType.UIImagePickerControllerSourceTypeCamera)
 

@@ -37,7 +37,7 @@ import org.koin.core.module.dsl.viewModelOf
 import org.koin.dsl.module
 
 val uiModule = module {
-    viewModelOf(::StartupViewModel)
+    viewModel { StartupViewModel(get(), get(), get(), get()) }
     viewModelOf(::ExploreViewModel)
     single { MapFocusBus() }
     viewModel {
@@ -50,9 +50,9 @@ val uiModule = module {
     viewModel { (id: String) -> LocationDetailViewModel(id, get(), get(), get(), get(), get(), get()) }
     viewModelOf(::PlacesViewModel)
     viewModelOf(::LocationHistoryViewModel)
-    viewModelOf(::CollectionsViewModel)
+    viewModel { CollectionsViewModel(get(), get(), getOrNull()) }
     viewModelOf(::OfflineMapsViewModel)
-    viewModel { (kind: String, id: String) -> LibraryViewModel(kind, id, get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { (kind: String, id: String) -> LibraryViewModel(kind, id, get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), getOrNull()) }
     viewModelOf(::FoldersViewModel)
     viewModelOf(::TagsViewModel)
     viewModelOf(::LabelsViewModel)
@@ -60,15 +60,23 @@ val uiModule = module {
     viewModelOf(::SettingsViewModel)
     viewModelOf(::PermissionsViewModel)
     viewModelOf(::DiagnosticsViewModel)
+    // Phase 9: security, backup and offline reliability.
+    viewModel { com.ghostnotes.ui.feature.security.LockViewModel(get()) }
+    viewModel { com.ghostnotes.ui.feature.security.SecurityViewModel(get(), get(), get(), get(), get(), get()) }
+    viewModel { com.ghostnotes.ui.feature.data.BackupViewModel(get(), get(), get(), get(), get(), get()) }
+    viewModel { com.ghostnotes.ui.feature.data.StorageViewModel(get(), get(), get(), get(), get(), get()) }
+    viewModel { com.ghostnotes.ui.feature.data.IntegrityViewModel(get()) }
+    viewModel { com.ghostnotes.ui.feature.data.RecoveryViewModel(get(), get(), get(), get()) }
+    viewModel { com.ghostnotes.ui.feature.data.PrivacyViewModel(get(), get(), get(), get(), get(), get(), get()) }
     viewModel { (placeObjectId: String, focusObjectId: String) ->
         ArViewModel(placeObjectId, focusObjectId, get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get())
     }
     // The object id is passed as a plain String parameter (GhostId is a value class, which is
     // unboxed on the JVM, so it is wrapped here explicitly).
-    viewModel { (objectId: String) -> ObjectDetailViewModel(GhostId(objectId), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { (objectId: String) -> ObjectDetailViewModel(GhostId(objectId), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), getOrNull()) }
 
     // Phase 7: time, visibility and special experiences.
-    viewModel { (objectId: String) -> com.ghostnotes.ui.feature.special.SpecialViewModel(objectId, get(), get(), get(), get(), get()) }
+    viewModel { (objectId: String) -> com.ghostnotes.ui.feature.special.SpecialViewModel(objectId, get(), get(), get(), get(), get(), getOrNull()) }
     viewModelOf(::MemoriesViewModel)
     viewModel { (objectId: String, momentId: String) -> com.ghostnotes.ui.feature.special.MomentEditorViewModel(objectId, momentId, get(), get(), get()) }
     viewModelOf(::RemindersViewModel)
@@ -82,7 +90,7 @@ val uiModule = module {
 
     // Creation studio. An empty objectId means "create new".
     single { MediaLoader(get(), get()) }
-    single { StudioSaver(get(), get(), get(), get(), get(), get(), get(), get()) }
+    single { StudioSaver(get(), get(), get(), get(), get(), get(), get(), get(), drafts = getOrNull(), lifecycle = getOrNull()) }
     viewModel { (objectId: String) -> TextStudioViewModel(objectId, get()) }
     viewModel { (objectId: String, handwriting: Boolean) -> CanvasStudioViewModel(objectId, handwriting, get(), get(), get(), get(), get(), get()) }
     viewModel { (objectId: String) -> PhotoStudioViewModel(objectId, get(), get(), get(), get(), get()) }

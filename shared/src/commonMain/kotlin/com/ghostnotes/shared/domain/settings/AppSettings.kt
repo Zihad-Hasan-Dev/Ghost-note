@@ -7,6 +7,12 @@ import kotlin.math.roundToInt
 
 enum class DistanceUnit(val storageKey: String) { METRIC("metric"), IMPERIAL("imperial") }
 
+/** Phase 9: how often a local backup is made automatically (when the app is opened and one is due). */
+enum class AutoBackup(val storageKey: String, val intervalMs: Long) {
+    OFF("off", Long.MAX_VALUE), DAILY("daily", 24L * 3_600_000), WEEKLY("weekly", 7L * 24 * 3_600_000);
+    companion object { fun of(key: String?) = entries.firstOrNull { it.storageKey == key } }
+}
+
 /**
  * User preferences. Every field here has a visible effect in the current build. There are no
  * settings for features that do not exist yet.
@@ -56,10 +62,23 @@ data class AppSettings(
     val librarySort: LibrarySort = LibrarySort.DEFAULT,
     /** Library as a grid of thumbnails instead of a list. */
     val libraryGrid: Boolean = false,
+    /** Phase 9: automatic local backups. */
+    val autoBackup: AutoBackup = AutoBackup.WEEKLY,
+    /** How many automatic backups are kept (older ones are removed; manual backups are never removed). */
+    val backupKeep: Int = 3,
+    /** Studios keep unsaved work safe on the device while you edit, so a crash or a closed app loses nothing. */
+    val autoSaveDrafts: Boolean = true,
+    /** Empty the trash automatically after this many days (0 = never). */
+    val trashAutoEmptyDays: Int = 0,
+    /** Forget visits to saved places older than this many days (0 = keep). */
+    val visitRetentionDays: Int = 0,
 ) {
     companion object {
         const val DEFAULT_DISCOVERY_RADIUS_M = 250
         val DISCOVERY_RADIUS_OPTIONS = listOf(50, 100, 250, 500, 1_000, 5_000)
+        val BACKUP_KEEP_OPTIONS = listOf(2, 3, 5, 10)
+        val TRASH_DAYS_OPTIONS = listOf(0, 7, 30, 90)
+        val VISIT_DAYS_OPTIONS = listOf(0, 30, 90, 365)
     }
 }
 
@@ -91,6 +110,11 @@ object AppSettingsCodec {
     const val KEY_RECORD_VISITS = "record_visits"
     const val KEY_LIBRARY_SORT = "library_sort"
     const val KEY_LIBRARY_GRID = "library_grid"
+    const val KEY_AUTO_BACKUP = "auto_backup"
+    const val KEY_BACKUP_KEEP = "backup_keep"
+    const val KEY_AUTOSAVE = "autosave_drafts"
+    const val KEY_TRASH_DAYS = "trash_auto_empty_days"
+    const val KEY_VISIT_DAYS = "visit_retention_days"
 
     fun encode(s: AppSettings): Map<String, String> = mapOf(
         KEY_DISTANCE_UNIT to s.distanceUnit.storageKey,
@@ -115,6 +139,11 @@ object AppSettingsCodec {
         KEY_RECORD_VISITS to s.recordVisits.toString(),
         KEY_LIBRARY_SORT to s.librarySort.storageKey,
         KEY_LIBRARY_GRID to s.libraryGrid.toString(),
+        KEY_AUTO_BACKUP to s.autoBackup.storageKey,
+        KEY_BACKUP_KEEP to s.backupKeep.toString(),
+        KEY_AUTOSAVE to s.autoSaveDrafts.toString(),
+        KEY_TRASH_DAYS to s.trashAutoEmptyDays.toString(),
+        KEY_VISIT_DAYS to s.visitRetentionDays.toString(),
     )
 
     fun decode(values: Map<String, String>): AppSettings {
@@ -144,6 +173,11 @@ object AppSettingsCodec {
             recordVisits = values[KEY_RECORD_VISITS]?.toBooleanStrictOrNull() ?: d.recordVisits,
             librarySort = LibrarySort.fromStorageKey(values[KEY_LIBRARY_SORT]),
             libraryGrid = values[KEY_LIBRARY_GRID]?.toBooleanStrictOrNull() ?: d.libraryGrid,
+            autoBackup = AutoBackup.of(values[KEY_AUTO_BACKUP]) ?: d.autoBackup,
+            backupKeep = values[KEY_BACKUP_KEEP]?.toIntOrNull()?.takeIf { it in 1..50 } ?: d.backupKeep,
+            autoSaveDrafts = values[KEY_AUTOSAVE]?.toBooleanStrictOrNull() ?: d.autoSaveDrafts,
+            trashAutoEmptyDays = values[KEY_TRASH_DAYS]?.toIntOrNull()?.takeIf { it in 0..3650 } ?: d.trashAutoEmptyDays,
+            visitRetentionDays = values[KEY_VISIT_DAYS]?.toIntOrNull()?.takeIf { it in 0..36500 } ?: d.visitRetentionDays,
         )
     }
 }

@@ -138,6 +138,9 @@ object Presentation {
         return "${fmt(c.latitude, 'N', 'S')}  ${fmt(c.longitude, 'E', 'W')}"
     }
 
+    /** "1 ghost", "3 ghosts" (Phase 9). */
+    fun count(n: Long, noun: String): String = if (n == 1L) "1 $noun" else "$n ${noun}s"
+
     fun bytes(b: Long?): String {
         if (b == null) return "—"
         if (b < 1024) return "$b B"

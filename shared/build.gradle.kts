@@ -41,7 +41,8 @@ kotlin {
             api(libs.kotlinx.datetime)
             api(libs.koin.core)
             api(libs.kermit)
-            implementation(libs.kotlinx.io.core)
+            // api: Path appears in shared types (AppDirectories, backups) that sharedUi uses.
+            api(libs.kotlinx.io.core)
             implementation(libs.sqldelight.runtime)
             implementation(libs.sqldelight.coroutines)
         }

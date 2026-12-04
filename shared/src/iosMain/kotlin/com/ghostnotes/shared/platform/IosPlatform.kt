@@ -1,5 +1,6 @@
 package com.ghostnotes.shared.platform
 
+import co.touchlab.sqliter.longForQuery
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlSchema
@@ -81,9 +82,29 @@ class IosSqlDriverFactory(private val directories: IosAppDirectories) : SqlDrive
                         foreignKeyConstraints = true,
                         basePath = directories.databaseDirectory,
                     ),
+                    // Phase 9: deleted rows are overwritten in the file (permanent deletion).
+                    lifecycleConfig = config.lifecycleConfig.copy(
+                        onCreateConnection = { conn ->
+                            config.lifecycleConfig.onCreateConnection(conn)
+                            conn.longForQuery("PRAGMA secure_delete = ON")
+                        },
+                    ),
                 )
             },
         )
+}
+
+/** Phase 9: opens database files at a path (backup snapshots, staged imports). */
+class IosDatabaseFileOpener : com.ghostnotes.shared.data.backup.DatabaseFileOpener {
+    override fun open(file: kotlinx.io.files.Path, schema: SqlSchema<QueryResult.Value<Unit>>): SqlDriver {
+        val dir = file.parent?.toString() ?: error("no folder")
+        NSFileManager.defaultManager.createDirectoryAtPath(dir, true, null, null)
+        return NativeSqliteDriver(
+            schema = schema,
+            name = file.name,
+            onConfiguration = { config -> config.copy(extendedConfig = config.extendedConfig.copy(basePath = dir)) },
+        )
+    }
 }
 
 fun iosAppInfo(): AppInfo {

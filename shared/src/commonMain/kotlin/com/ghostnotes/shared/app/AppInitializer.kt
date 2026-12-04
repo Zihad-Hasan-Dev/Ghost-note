@@ -22,8 +22,10 @@ import kotlinx.io.files.SystemFileSystem
 
 sealed interface StartupState {
     data object Starting : StartupState
-    data class Ready(val previousCrash: String?) : StartupState
-    data class Failed(val error: AppError) : StartupState
+    /** [damagedDatabase]: Android found the database damaged and Ghost Notes kept it aside (Phase 9 recovery). */
+    data class Ready(val previousCrash: String?, val damagedDatabase: String? = null) : StartupState
+    /** [databaseProblem]: the database could not be opened, so the recovery choices are offered (Phase 9). */
+    data class Failed(val error: AppError, val databaseProblem: Boolean = false) : StartupState
 }
 
 /**
@@ -40,11 +42,17 @@ class AppInitializer(
     private val appInfo: AppInfo,
     private val dispatchers: DispatcherProvider,
     private val appScope: CoroutineScope,
-    private val mediaMaintenance: MediaMaintenance? = null,
+    /**
+     * Created only after the database opened (it needs the open database). Passing the instance would open the
+     * database while the app's objects are being created, outside the error handling below (fixed in Phase 9).
+     */
+    private val mediaMaintenance: (() -> MediaMaintenance)? = null,
     /** Map housekeeping (interrupted downloads, cache size). Runs in the background, never blocks startup. */
     private val mapMaintenance: (suspend () -> Unit)? = null,
     /** Services that need the open database (Phase 7 reminders). Started once, after the first successful start. */
     private val onReady: (() -> Unit)? = null,
+    /** Phase 9: the name of a damaged database Android set aside at open, if any. */
+    private val damagedNotice: (() -> String?)? = null,
 ) {
     private val log = Logger.withTag("Startup")
     private var followingLogLevel = false
@@ -63,7 +71,7 @@ class AppInitializer(
             // Touching the database opens it, creates it, or migrates it.
             databaseProvider.database.appSettingQueries.countAll().executeAsOne()
         }
-        if (db is AppResult.Err) return@withContext fail(db.error)
+        if (db is AppResult.Err) return@withContext fail(db.error).copy(databaseProblem = true)
 
         when (val s = settings.load()) {
             is AppResult.Err -> return@withContext fail(s.error)
@@ -80,7 +88,7 @@ class AppInitializer(
 
         runCatching { mediaFiles.cleanTemp() }
         // Leftovers of saves that were interrupted. Failure here never blocks startup.
-        mediaMaintenance?.let { m -> runCatching { m.sweep() }.onFailure { log.w(it) { "Media cleanup failed" } } }
+        mediaMaintenance?.let { m -> runCatching { m().sweep() }.onFailure { log.w(it) { "Media cleanup failed" } } }
         appScope.launch { capabilityChecker.refresh() }
         mapMaintenance?.let { task -> appScope.launch { runCatching { task() }.onFailure { log.w(it) { "Map maintenance failed" } } } }
 
@@ -89,7 +97,7 @@ class AppInitializer(
         val crash = crashRecorder.readLastCrash()
         if (crash != null) log.w { "Previous session ended in a crash (details in Diagnostics)" }
         log.i { "Startup complete" }
-        StartupState.Ready(crash)
+        StartupState.Ready(crash, damagedNotice?.invoke())
     }
 
     private fun applyLogLevel(verbose: Boolean) {

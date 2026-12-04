@@ -353,7 +353,16 @@ fun UnlockForm(vm: SpecialViewModel, hint: String) {
 @Composable
 private fun ProtectedActions(vm: SpecialViewModel) {
     var mode by remember { mutableStateOf(0) } // 0 none, 1 change, 2 remove
-    Text("Encrypted on this device. It locks again when you leave the app for 30 seconds, or now:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("Encrypted on this device. It locks again when you leave the app (Settings → Security sets how soon), or now:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    vm.biometrics?.takeIf { it.available }?.let { b ->
+        val on by vm.biometricOn.collectAsStateWithLifecycle()
+        androidx.compose.runtime.LaunchedEffect(Unit) { vm.refreshBiometric() }
+        com.ghostnotes.ui.designsystem.ToggleRow(
+            "Also unlock with ${b.label.lowercase()}",
+            "Its key is sealed by this device's biometric hardware. If your fingerprints or face change, use the password.",
+            on,
+        ) { vm.setBiometric(it) }
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         SecondaryButton("Lock now", vm::lockNow)
         GhostTextButton("Change password", { mode = 1 })
